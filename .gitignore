@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+.pytest_cache/
+models/
+data/
+dist/
+tests/_bin/
+bridge/*.exe
+installer/_build/
+*.log
