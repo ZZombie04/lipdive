@@ -26,6 +26,12 @@ def recrop(clip: np.ndarray, scale: float, dx=0.0, dy=0.0, rot=0.0, flip=False, 
     return out[:, :, ::-1].copy() if flip else out
 
 
+def stretch(clip: np.ndarray, r: float) -> np.ndarray:
+    """길이를 r 배로. 1 보다 작으면 빨리 말한 것처럼 된다."""
+    n = max(8, int(round(len(clip) * r)))
+    return clip[np.clip(np.round(np.linspace(0, len(clip) - 1, n)).astype(int), 0, len(clip) - 1)]
+
+
 @dataclass
 class Clip:
     path: Path
@@ -48,7 +54,10 @@ class Store:
         enc = [cv2.imencode(".jpg", f, [cv2.IMWRITE_JPEG_QUALITY, 95])[1].ravel() for f in clip]
         off = np.cumsum([0, *map(len, enc)])
         take = sum(c.text == text for c in self.all())
-        p = self.dir / f"{int(time.time() * 1000)}.npz"
+        n = int(time.time() * 1000)
+        while (self.dir / f"{n}.npz").exists():     # 같은 순간에 저장해도 앞의 녹화를 덮어쓰지 않는다.
+            n += 1
+        p = self.dir / f"{n}.npz"
         np.savez(p, buf=np.concatenate(enc), off=off, geom=geom)
         p.with_suffix(".json").write_text(json.dumps({"text": text, "take": take}, ensure_ascii=False), "utf-8")
         return Clip(p, text, take)

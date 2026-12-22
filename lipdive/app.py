@@ -14,7 +14,7 @@ import numpy as np
 from PySide6.QtCore import QObject, QPointF, QRectF, QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QImage, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
-                               QMessageBox, QProgressBar, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
+                               QLineEdit, QMessageBox, QProgressBar, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
 from . import __version__
 from .store import DATA, HOME, ROOT, Store
@@ -39,6 +39,8 @@ QLabel#prompt {{ font-size:34px; font-weight:700; }}
 QLabel#live {{ font-size:26px; font-weight:700; }}
 QProgressBar {{ background:{LINE}; border:none; border-radius:3px; max-height:6px; }}
 QProgressBar::chunk {{ background:{POINT}; border-radius:3px; }}
+QLineEdit {{ background:#fff; border:1px solid {LINE}; border-radius:10px; padding:9px 12px; }}
+QLineEdit:focus {{ border-color:{POINT}; }}
 QListWidget {{ background:transparent; border:none; outline:none; }}
 QListWidget::item {{ padding:7px 2px; border-bottom:1px solid {LINE}; }}
 QComboBox {{ background:#fff; border:1px solid {LINE}; border-radius:8px; padding:5px 10px; }}
@@ -133,7 +135,6 @@ class Camera(QThread):
 class Brain(QObject):
     """해독 담당. 화면이 멈추지 않도록 따로 돌며, 늦은 중간 해독은 건너뛴다."""
     ready = Signal(str)
-    partial = Signal(str)
     result = Signal(object, float)
     trained = Signal(object)
     progress = Signal(float, str)
@@ -161,8 +162,6 @@ class Brain(QObject):
             self.engine.warmup()
             self.warm = True
             self.ready.emit("")
-            for n in (160, 192, 256, 224, 320):
-                self.q.put(("warm", n, -1, 0.0))
         except Exception as e:                 # 화면에 이유를 보여 주고 끝낸다.
             self.failed.emit(f"{type(e).__name__}: {e}")
             return
@@ -173,21 +172,18 @@ class Brain(QObject):
         while True:
             kind, data, token, at = self.q.get()
             try:
-                if kind in ("partial", "pause", "end"):
+                if kind in ("pause", "end"):
                     data = [f for f in data if f.t > self.sent_to]
                     if len(data) < 12:
                         self.guess = None
                         continue
-                if kind == "warm":
-                    if self.q.qsize() < 5:              # 남는 틈에만 긴 말도 준비해 둔다.
-                        self.engine.partial(np.zeros((data, 144, 144, 3), np.uint8))
-                elif kind == "partial":
-                    if token == self.token and self.q.empty():
-                        self.partial.emit(self.engine.partial(resample(data)[0]))
+                if kind == "commands":
+                    self.engine.set_commands(data)
+                    self.engine.warmup((64, 96))
                 elif kind == "start":
                     self.guess = None
                 elif kind == "pause":
-                    r = self.engine.final(resample(data)[0], stop=lambda: self.token > token + 1)
+                    r = self.engine.final(*resample(data), stop=lambda: self.token > token + 1)
                     self.guess = (data[-1].t, r)
                     if r.action == "stop" or (r.action == "send" and r.whole):
                         self.guess, self.sent_to = None, data[-1].t
@@ -197,7 +193,7 @@ class Brain(QObject):
                     if g and abs(g[0] - data[-1].t) < 0.08:
                         self.result.emit(g[1], time.perf_counter() - at)
                     else:
-                        self.result.emit(self.engine.final(resample(data)[0]), time.perf_counter() - at)
+                        self.result.emit(self.engine.final(*resample(data)), time.perf_counter() - at)
                 elif kind == "train":
                     quick(False)
                     try:
@@ -210,11 +206,9 @@ class Brain(QObject):
     def _train(self):
         from . import adapt, vsr
         from .engine import BASE
-        items = [(c.text, c.load()[0]) for c in self.store.all()]
-        out = self.engine.personal
-        rep = adapt.train(items, vsr.load(BASE), out, progress=self.progress.emit)
+        items = [(c.text, *c.load()) for c in self.store.all()]
+        rep = adapt.train(items, vsr.load(BASE), self.engine.personal, self.engine, progress=self.progress.emit)
         self.engine.reload_personal()
-        rep["calib"] = adapt.calibrate(self.engine, items, out)
         self.trained.emit(rep)
 
 
@@ -385,12 +379,17 @@ class Practice(QWidget):
         l.setSpacing(14)
         l.addWidget(top, 1)
         r = QHBoxLayout()
-        for b in (self.start, self.undo, self.learn):
+        self.drop = QPushButton("이 지시 빼기", clicked=self.forget)
+        self.field = QLineEdit(placeholderText="내 지시 추가", maxLength=30, returnPressed=self.add)
+        self.plus = QPushButton("추가", clicked=self.add)
+        for b in (self.start, self.undo, self.learn, self.drop):
             r.addWidget(b)
         r.addStretch()
+        self.field.setFixedWidth(190)
+        r.addWidget(self.field)
+        r.addWidget(self.plus)
         l.addLayout(r)
         l.addWidget(self.report)
-        self.lines = win.commands.practice
         self.refresh()
         f = win.personal / "report.json"
         if f.exists():
@@ -398,19 +397,22 @@ class Practice(QWidget):
 
     def refresh(self):
         have = self.win.store.all()
-        n = {t: 0 for t in self.lines}
+        n = {t: 0 for t in self.win.commands.practice}
         for c in have:
             if c.text in n:
                 n[c.text] += 1
         self.last = have[-1] if have else None
+        if min(n.values()) >= 1:                                   # 둘째 바퀴부터는 실제로 쓸 지시만 되풀이한다.
+            n = {t: v for t, v in n.items() if t in self.win.commands.known} or n
         low = min(n.values())
-        self.text = next(t for t in self.lines if n[t] == low)     # 덜 찍은 문장부터
+        self.text = next(t for t in n if n[t] == low)              # 덜 찍은 문장부터
         done = sum(v > low for v in n.values())
-        self.count.setText(f"{low + 1}바퀴  {done + 1} / {len(self.lines)}")
+        self.count.setText(f"{low + 1}바퀴  {done + 1} / {len(n)}")
         self.prompt.setText(self.text)
-        self.bar.setMaximum(len(self.lines))
+        self.bar.setMaximum(len(n))
         self.bar.setValue(done)
         self.undo.setEnabled(self.last is not None)
+        self.drop.setVisible(self.text in self.win.commands.mine)
         self.learn.setEnabled(len(have) >= 24 and self.win.brain.warm)
 
     def toggle(self):
@@ -441,31 +443,51 @@ class Practice(QWidget):
             self.win.store.remove(self.last)
             self.refresh()
 
+    def add(self):
+        from . import hangul as H
+        from .engine import save_mine
+        t = H.clean(self.field.text())
+        cmd = self.win.commands
+        if len(t.replace(" ", "")) < 2:
+            self.note.setText("한글로 두 글자 이상 넣어 주세요")
+            return
+        self.field.clear()
+        if t in cmd.practice:
+            self.note.setText("이미 있습니다")
+            return
+        near = next((x for x in cmd.texts if x != t and H.distance(x, t) <= 0.12), None)
+        save_mine([t, *cmd.mine])
+        self.win.reload_commands()
+        self.note.setText(f"‘{near}’와 입모양이 비슷합니다" if near else "추가했습니다")
+
+    def forget(self):
+        from .engine import save_mine
+        save_mine([t for t in self.win.commands.mine if t != self.text])
+        self.win.reload_commands()
+
     def train(self):
         if self.on:
             self.toggle()
-        self.learn.setEnabled(False)
-        self.start.setEnabled(False)
+        for b in (self.learn, self.start, self.plus, self.field):
+            b.setEnabled(False)
         self.win.brain.put("train")
 
     def on_progress(self, f, s):
         self.report.setText(f"{s}  {int(f * 100)}%")
 
     def on_trained(self, rep):
-        self.start.setEnabled(True)
-        (self.win.personal / "report.json").write_text(json.dumps(rep, ensure_ascii=False), "utf-8")
+        for b in (self.start, self.plus, self.field):
+            b.setEnabled(True)
         self.show_report(rep)
         self.refresh()
 
     def show_report(self, rep):
-        c = rep.get("calib") or {}
-        out = []
-        if rep.get("held_before") is not None:
-            out.append(f"글자 오류 {rep['held_before'] * 100:.0f}% → {rep['held_after'] * 100:.0f}%")
-        if c.get("top1") is not None:
-            out.append(f"한 번에 맞힘 {c['top1'] * 100:.0f}%  ·  세 후보 안 {c['top3'] * 100:.0f}%  ·  시험 {c['n']}개")
-        if out:
-            out.append("바로 보내기 켜짐" if c.get("auto", 1.01) <= 1 else "보내기 전 확인")
+        c = (rep.get("after") or {}).get("command")
+        if not c:                                   # 예전 방식으로 익힌 기록
+            self.report.setText("익히기를 다시 눌러 주세요")
+            return
+        out = [f"한 번에 맞힘 {c['top1'] * 100:.0f}%", f"세 후보 안 {c['top3'] * 100:.0f}%", f"시험 {c['n']}개"]
+        out.append("바로 보내기 켜짐" if rep.get("auto", 1.01) <= 1 else "보내기 전 확인")
         self.report.setText("   |   ".join(out))
 
 
@@ -474,7 +496,7 @@ class Run(QWidget):
         super().__init__()
         self.win, self.pending = win, None
         self.live = QLabel("", objectName="live", wordWrap=True, alignment=Qt.AlignCenter)
-        self.opts = [QPushButton("", clicked=lambda _=False, k=k: self.pick(k)) for k in range(3)]
+        self.opts = [QPushButton("", clicked=lambda _=False, k=k: self.pending and self.pick(self.slots[k])) for k in range(3)]
         self.opts[0].setObjectName("main")
         self.log = QListWidget()
         self.sky = QLabel("스카이다이브 연결 안 됨", objectName="sub")
@@ -502,14 +524,17 @@ class Run(QWidget):
         for b in self.opts:
             b.hide()
 
-    def ask(self, r):
-        self.pending = r
-        self.live.setText(r.text)
-        for k, (b, o) in enumerate(zip(self.opts, r.options)):
-            b.setText(o[0] if k else "보내기")
+    def ask(self, r, at=0):
+        """at: 지금 묻고 있는 후보. 고개를 저으면 다음 후보로 넘어간다."""
+        self.pending, self.at = r, at
+        self.live.setText(r.options[at][0])
+        rest = [k for k in range(len(r.options)) if k != at]
+        self.slots = [at, *rest]
+        for b, k in zip(self.opts, self.slots):
+            b.setText("보내기" if k == at else r.options[k][0])
             b.show()
         self.ask_timer.start(9000)
-        self.win.overlay.say(f"{r.text}   끄덕이면 보내기", "ask", 9000)
+        self.win.overlay.say(f"{r.options[at][0]}   끄덕이면 보내기", "ask", 9000)
 
     def pick(self, k):
         if self.pending and k < len(self.pending.options):
@@ -521,7 +546,9 @@ class Run(QWidget):
         if not self.pending:
             return
         if g == "yes":
-            self.pick(0)
+            self.pick(self.at)
+        elif self.at + 1 < len(self.pending.options):
+            self.ask(self.pending, self.at + 1)
         else:
             self.clear()
             self.live.setText("")
@@ -584,7 +611,6 @@ class Window(QWidget):
         b = self.brain
         b.ready.connect(self.on_ready)
         b.failed.connect(self.on_failed)
-        b.partial.connect(self.on_partial)
         b.result.connect(self.on_result)
         b.progress.connect(self.practice.on_progress)
         b.trained.connect(self.practice.on_trained)
@@ -595,6 +621,12 @@ class Window(QWidget):
         self.go_page(1 if (self.personal / "adapter.pt").exists() else 0)
         if sys.platform == "win32":                 # Ctrl+Alt+L: 듣기 켜고 끄기
             ctypes.windll.user32.RegisterHotKey(int(self.winId()), self.HOTKEY, 0x4000 | 0x1 | 0x2, ord("L"))
+
+    def reload_commands(self):
+        from .engine import Commands
+        self.commands = Commands()
+        self.practice.refresh()
+        self.brain.put("commands", self.commands)
 
     # ── 카메라 ──
     def change_camera(self, i):
@@ -630,17 +662,17 @@ class Window(QWidget):
             if kind == "end":
                 self.practice.segment(seg)
             return
+        if kind == "partial":                       # 말하는 도중의 글은 틀린 것이 많아 보여 주지 않는다.
+            return
         if kind == "start":
             self.run_.clear()
+            self.run_.live.setText("…")
+            self.overlay.say("…", "live", 12000)
         if kind == "drop":
             self.run_.live.setText("")
+            self.overlay.hide()
         else:
             self.brain.put(kind, seg)
-
-    def on_partial(self, t):
-        if self.listening and t:
-            self.run_.live.setText(t)
-            self.overlay.say(t, "live", 1500)
 
     def on_result(self, r, sec):
         if not self.listening:
@@ -695,7 +727,8 @@ class Window(QWidget):
 
     def on_failed(self, m):
         self.status.setText(m)
-        self.practice.start.setEnabled(True)
+        for b in (self.practice.start, self.practice.plus, self.practice.field):
+            b.setEnabled(True)
 
     def nativeEvent(self, kind, msg):
         if kind == b"windows_generic_MSG":
@@ -727,7 +760,7 @@ def check() -> int:
     clip = np.random.default_rng(0).integers(0, 255, (75, 144, 144, 3), np.uint8)
     e.final(clip)
     a = time.perf_counter()
-    e.partial(clip)
+    e.final(clip, stop=lambda: True)
     print(f"LipDive {__version__}  {e.dev}  준비 {a - t:.1f}초  2.5초 분량 {(time.perf_counter() - a) * 1000:.0f}ms")
     return 0
 

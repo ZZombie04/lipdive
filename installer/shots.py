@@ -33,7 +33,7 @@ class Quiet(A.Brain):
 tmp = Path(tempfile.mkdtemp())
 A.STATE, A.Store, A.Camera, A.Brain = tmp / "s.json", (lambda: Store(tmp)), Still, Quiet
 import lipdive.engine as E
-E.PERSONAL = tmp / "personal"
+E.PERSONAL, E.MINE = tmp / "personal", tmp / "mine.json"
 app = QApplication([]); app.setStyleSheet(A.QSS)
 fam = [f for f in ("Pretendard Variable", "Pretendard", "맑은 고딕") if f in A.QFontDatabase.families()]
 app.setFont(A.QFont(fam[0]))

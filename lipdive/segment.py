@@ -17,7 +17,7 @@ class Segmenter:
     pause 는 입이 잠깐 멈춘 때로, 해독을 미리 시작하라는 신호다.
     """
 
-    def __init__(self, end_s=0.55, pause_s=0.22, pre=10, post=7, min_s=0.4, max_s=12.0, max_yaw=25.0):
+    def __init__(self, end_s=0.55, pause_s=0.22, pre=10, post=7, min_s=0.4, max_s=8.0, max_yaw=25.0):
         self.end_s, self.pause_s, self.pre, self.post = end_s, pause_s, pre, post
         self.min_s, self.max_s, self.max_yaw = min_s, max_s, max_yaw
         self.floor = 0.006      # 가만히 있을 때의 떨림(사람·조명마다 달라 계속 고쳐 잡는다)

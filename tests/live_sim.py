@@ -42,8 +42,8 @@ class Cap:
 
 tmp = Path(tempfile.mkdtemp())
 A.cv2.VideoCapture = Cap
-A.STATE = tmp / "s.json"; A.Store = lambda: Store(tmp); E.PERSONAL = tmp / "p"
-cmds = E.Commands(); cmds.texts.append(truth); cmds.known.add(truth); E.Commands = lambda *a: cmds
+A.STATE = tmp / "s.json"; A.Store = lambda: Store(tmp); E.PERSONAL, E.MINE = tmp / "p", tmp / "m.json"
+cmds = E.Commands(); cmds.texts += [truth] * (truth not in cmds.known); cmds.known.add(truth); E.Commands = lambda *a: cmds
 b = ROOT / "tests" / "_bin"; log = tmp / "got.txt"
 fake = subprocess.Popen([str(b / "FakeSkydive.exe"), str(log)])
 import lipdive.skydive as S
@@ -54,9 +54,7 @@ out = []
 def begin():
     if not win.brain.warm or not win.sender.sky.connected: return QTimer.singleShot(200, begin)
     win.brain.engine.w.auto, win.brain.engine.w.fit = 0.5, -99.0
-    win.brain.engine.cmd = cmds
     win.toggle_listen(); marks["go"] = time.perf_counter(); QTimer.singleShot(int((len(SAY) / 30 + 3) * 1000), finish)
-win.brain.partial.connect(lambda t: out.append(("도중", t)))
 win.brain.result.connect(lambda r, s: (marks.setdefault("result", time.perf_counter()), out.append(("결과", r.action, r.text, round(r.conf, 2), round(r.fit, 2), "해독 %.0fms" % (s * 1000)))))
 win.sender.done.connect(lambda t, r, s: (marks.setdefault("sent", time.perf_counter()), out.append(("전송", r, "%.0fms" % (s * 1000)))))
 win.brain.failed.connect(lambda m: out.append(("실패", m)))

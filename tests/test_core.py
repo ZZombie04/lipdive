@@ -4,11 +4,12 @@ import numpy as np, pytest, torch
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from lipdive import decode as D, hangul as H
-from lipdive.adapt import cer, split
-from lipdive.engine import Commands, similarity, seq_embed
+from lipdive.adapt import cer, folds, pace_of, tune
+from lipdive.engine import Commands, Parts, Weights
 from lipdive.face import GEOM, LipFrame
 from lipdive.segment import HeadGesture, Segmenter, resample
-from lipdive.store import Store, recrop
+from lipdive.memory import Memory
+from lipdive.store import Store, recrop, stretch
 
 def test_jamo_roundtrip():
     for t in ["크롬 열어 줘", "값을 읽고 닭을 쫓는다", "의자와 귤", "뷁 쀍"]:
@@ -87,23 +88,65 @@ def test_gesture():
         return [x for x in r if x]
     assert run(8, 1)[0] == "yes" and run(1, 12)[0] == "no" and not run(1.5, 1.5)
 
-def test_split_and_cer():
+def test_folds_and_cer():
     texts = [t for t in map(str, range(24)) for _ in range(3)]
-    tr, new, un = split(texts)
-    assert not set(tr) & set(new) and not {texts[i] for i in tr} & {texts[i] for i in un} and un
+    f = folds(texts)
+    assert all(len({f[i] for i in range(len(texts)) if texts[i] == t}) == 3 for t in set(texts))   # 같은 문장은 서로 다른 조
+    assert max(f.count(k) for k in range(4)) - min(f.count(k) for k in range(4)) <= 1
     assert cer("가나다", "가나다") == 0 and abs(cer("가나", "가나다") - 1 / 3) < 1e-6
+
+def test_pace():
+    assert pace_of([("가나 다라", np.zeros((40, 1)))] * 3) == round(10 / 6, 2) and pace_of([("가나다라", np.zeros((12, 1)))]) == 1.0
+    assert len(stretch(np.arange(60), 1 / 1.5)) == 40
+
+def _rows(n, right):
+    w, out = Weights(), []
+    for i in range(n):
+        s = np.array([12.0, 0, 0]) if i < right else np.array([0, 12.0, 0])
+        z = np.zeros(3)
+        out.append({"text": "가", "practiced": False, "fit": -1.0, "command": True, "parts": Parts(["가", "나", "다"], z, s, z, z, z + 1, z, z + 1, 37.0)})
+    return out, w
+
+def test_length_tells_short_from_long():
+    """두 글자 지시와 열 글자 지시는 말한 길이만으로도 갈린다."""
+    z = np.zeros(2)
+    a = Parts(["그만", "네이버에서 뉴스 찾아 줘"], z, z, z, z, z + 1, z, np.array([2.0, 10.0]), 84.0)
+    assert np.argmax(a.total(Weights(beat=2.0))) == 1
+    a.frames = 42.0
+    assert np.argmax(a.total(Weights(beat=2.0))) == 0
+
+def test_my_commands(tmp_path, monkeypatch):
+    from lipdive import engine as E
+    monkeypatch.setattr(E, "MINE", tmp_path / "mine.json")
+    E.save_mine(["출석부 열어 줘"])
+    c = Commands()
+    assert "출석부 열어 줘" in c.known and c.practice[0] == "출석부 열어 줘"
+    (tmp_path / "mine.json").write_text("깨짐", "utf-8")
+    assert Commands().mine == []
+
+def test_auto_send_needs_proof():
+    """시험이 적거나 틀린 것이 섞이면 '바로 보내기'가 켜지지 않는다."""
+    assert tune(*_rows(12, 12))["auto"] > 1
+    assert tune(*_rows(40, 30))["auto"] > 1
+    assert tune(*_rows(40, 40))["auto"] <= 1
 
 def test_store(tmp_path):
     s = Store(tmp_path); clip = np.random.default_rng(0).integers(0, 255, (9, 144, 144, 3), np.uint8)
     s.add("멈춰", clip, np.zeros((9, 14), np.float32)); c = s.add("멈춰", clip, np.zeros((9, 14), np.float32))
     assert c.take == 1 and s.all()[0].load()[0].shape == clip.shape
     assert recrop(clip, 1.0).shape == (9, 96, 96, 3)
+    for _ in range(20): s.add("그만", clip[:2], np.zeros((2, 14), np.float32))
+    assert len(s.all()) == 22                                  # 잇달아 저장해도 겹치지 않는다
 
-def test_similarity():
-    r = torch.Generator().manual_seed(0); a = torch.randn(60, 16, generator=r).cumsum(0); b = torch.randn(60, 16, generator=r).cumsum(0)
-    slow = torch.nn.functional.interpolate(a.t()[None], size=75, mode="linear")[0].t()
-    v = similarity(seq_embed(slow), torch.stack([seq_embed(a), seq_embed(b)]))
-    assert v[0] > 0.95 and v[0] > v[1] + 0.2
+def test_memory():
+    r = np.random.default_rng(0)
+    make = lambda n: np.cumsum(r.normal(0, .05, (n, len(GEOM))), 0).astype(np.float32)
+    items = [(f"문장{k}", make(60)) for k in range(12)]
+    m = Memory(items)
+    slow = np.stack([np.interp(np.linspace(0, 59, 78), np.arange(60), items[3][1][:, d]) for d in range(len(GEOM))], 1).astype(np.float32)
+    v = m.match(slow + r.normal(0, .01, slow.shape).astype(np.float32))
+    assert max(v, key=v.get) == "문장3" and v["문장3"] > 2          # 말이 느려져도 알아본다
+    assert m.match(items[3][1], skip=3).get("문장3") is None
 
 def test_bridge(tmp_path):
     from lipdive.skydive import Skydive
@@ -132,7 +175,7 @@ def test_no_double_send():
     from lipdive.engine import Result
     fr = lambda a, b: [N(t=i / 30, crop=np.zeros((144, 144, 3), np.uint8), geom=np.zeros(14, np.float32)) for i in range(a, b)]
     seen, got = [], []
-    def final(clip, stop=None):
+    def final(clip, geom=None, stop=None):
         seen.append(len(clip))
         return Result("크롬 열어 줘", 0.99, "send", whole=True)
     b = A.Brain.__new__(A.Brain); A.QObject.__init__(b)
