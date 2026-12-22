@@ -4,8 +4,9 @@ import numpy as np, pytest, torch
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from lipdive import decode as D, hangul as H
-from lipdive.adapt import cer, folds, pace_of, tune
+from lipdive.adapt import cer, folds, tune
 from lipdive.engine import Commands, Parts, Weights
+from lipdive.grammar import Grammar
 from lipdive.face import GEOM, LipFrame
 from lipdive.segment import HeadGesture, Segmenter, resample
 from lipdive.memory import Memory
@@ -91,12 +92,22 @@ def test_gesture():
 def test_folds_and_cer():
     texts = [t for t in map(str, range(24)) for _ in range(3)]
     f = folds(texts)
-    assert all(len({f[i] for i in range(len(texts)) if texts[i] == t}) == 3 for t in set(texts))   # 같은 문장은 서로 다른 조
-    assert max(f.count(k) for k in range(4)) - min(f.count(k) for k in range(4)) <= 1
+    spread = [len({f[i] for i in range(len(texts)) if texts[i] == t}) for t in sorted(set(texts))]
+    assert spread.count(1) == 12 and spread.count(3) == 12          # 절반은 한 번도 배우지 않은 말로, 절반은 연습한 말로 시험
+    assert max(f.count(k) for k in range(4)) - min(f.count(k) for k in range(4)) <= 3
     assert cer("가나다", "가나다") == 0 and abs(cer("가나", "가나다") - 1 / 3) < 1e-6
 
-def test_pace():
-    assert pace_of([("가나 다라", np.zeros((40, 1)))] * 3) == round(10 / 6, 2) and pace_of([("가나다라", np.zeros((12, 1)))]) == 1.0
+def test_speak_keeps_only_the_spoken_part():
+    from lipdive.store import LONGEST, speak, spoken
+    g = np.zeros((90, 14), np.float32)
+    g[20:70, 0] = np.sin(np.arange(50) / 2) * 0.1                       # 20~70 장면에서만 입이 움직인다
+    a, b = spoken(g, 90)
+    assert 18 <= a <= 22 and 66 <= b <= 70
+    clip = np.arange(90, dtype=np.uint8)[:, None, None, None].repeat(3, 3)
+    c = speak(clip, g)
+    assert c.min() >= a and c.max() < b and abs(len(c) - 0.95 * (b - a - 10)) <= 1
+    assert spoken(np.zeros((90, 14)), 90) == (0, 90) and len(speak(clip[:10], None)) >= 8
+    assert len(speak(np.zeros((400, 1, 1, 3), np.uint8), None)) == LONGEST
     assert len(stretch(np.arange(60), 1 / 1.5)) == 40
 
 def _rows(n, right):
@@ -104,16 +115,54 @@ def _rows(n, right):
     for i in range(n):
         s = np.array([12.0, 0, 0]) if i < right else np.array([0, 12.0, 0])
         z = np.zeros(3)
-        out.append({"text": "가", "practiced": False, "fit": -1.0, "command": True, "parts": Parts(["가", "나", "다"], z, s, z, z, z + 1, z, z + 1, 37.0)})
+        out.append({"text": "가", "practiced": False, "fit": -1.0, "command": True, "parts": Parts(["가", "나", "다"], z, s, z, z + 1, z, z, 37.0)})
     return out, w
 
 def test_length_tells_short_from_long():
     """두 글자 지시와 열 글자 지시는 말한 길이만으로도 갈린다."""
     z = np.zeros(2)
-    a = Parts(["그만", "네이버에서 뉴스 찾아 줘"], z, z, z, z, z + 1, z, np.array([2.0, 10.0]), 84.0)
+    a = Parts(["그만", "네이버에서 뉴스 찾아 줘"], z, z, z, z + 1, z, z, 64.0)
     assert np.argmax(a.total(Weights(beat=2.0))) == 1
-    a.frames = 42.0
+    a.frames = 26.0
     assert np.argmax(a.total(Weights(beat=2.0))) == 0
+
+GR = Grammar(fixed=Commands().texts)
+
+def test_grammar_takes_unlisted_commands():
+    for t in ["새 문서 눌러 줘", "마우스 오른쪽 버튼 눌러서 속성 확인해 줘", "첫 번째 메일 열어서 요약해 줘", "파일 메뉴 열고 새 폴더 만들어 줘", "크롬으로 가 줘"]:
+        assert GR.accepts(t) == 2, t
+    assert GR.accepts("내일 아침 아홉 시 회의 추가해 줘") == 1             # 짜임을 벗어나도 아는 낱말이면 받는다
+    assert GR.accepts("비가 많이 와서 버스를 탔어요") == 0 and GR.accepts("새 문서") == 0
+    assert all(GR.accepts(t) for t in Commands().texts)
+    import random
+    r = random.Random(0); made = [H.clean(GR.sample(r)) for _ in range(3000)]
+    assert all(GR.accepts(t) for t in made) and len(set(made)) > 2000
+
+def test_names_on_screen_become_targets():
+    g, t = Grammar(fixed=Commands().texts), "꾸러미 살피기를 눌러 줘"
+    assert not g.accepts(t)
+    g.show(["꾸러미 살피기"]); assert g.accepts(t) == 2 and g.accepts("꾸러미 살피기 눌러서 새 문서 열어 줘") == 2 and g.on_screen(t) and not g.on_screen("새 문서 눌러 줘")
+    g.show([]); assert not g.accepts(t) and g.accepts("새 문서 눌러 줘") == 2
+
+def test_same_meaning_is_one_candidate():
+    assert GR.plain("크롬을 열어 주세요") == GR.plain("크롬 열어") == "크롬 열어 줘" and GR.plain("가을 사진 찾아 줘") == "가을 사진 찾아 줘"
+    z = np.zeros(3)
+    a = Parts(["크롬 열어 줘", "메일 열어 줘", "크롬을 열어 줘"], z, np.array([.05, .1, 0]), z, z, z, z, 40.0, ["크롬 열어 줘", "메일 열어 줘", "크롬 열어 줘"])
+    assert [t for t, _ in a.ranked(Weights())] == ["크롬 열어 줘", "메일 열어 줘"]
+
+def test_walker_agrees_with_plain_scoring():
+    """앞 계산을 이어 쓰는 탐색기의 점수가 문장을 통째로 잰 점수와 같은지"""
+    from lipdive import vsr
+    torch.manual_seed(0)
+    net = vsr.LipNet().eval(); w = D.Walker(net, 32)
+    h, mask, blind = torch.randn(1, 20, 256), torch.arange(20)[None] >= 14, torch.randn(256)
+    got = w.search(h, mask, blind, GR, 0.6, 1.0, 56)
+    assert got and all((GR.accepts(t) == 2) == (k == 0) for t, _, _, k in got)
+    for t, a, b, _ in got[:6]:
+        q = H.encode(t); i, o = torch.tensor([[H.SOS, *q]]), torch.tensor([[*q, H.EOS]])
+        f = lambda m, k: net.att(m, i, k).gather(2, o[..., None]).sum().item()
+        with torch.inference_mode():
+            assert abs(f(h, mask) - a) < 1e-2 and abs(f(blind[None, None].expand(1, 20, -1), mask) - b) < 1e-2
 
 def test_my_commands(tmp_path, monkeypatch):
     from lipdive import engine as E
@@ -168,6 +217,34 @@ def test_bridge(tmp_path):
     finally:
         sky.close(); app.kill()
 
+def test_screen_names(tmp_path):
+    """앞 창의 단추 이름을 읽고, 소리 내어 부를 수 있는 이름만 남긴다."""
+    from lipdive.screen import Screen, tidy
+    assert [tidy(x) for x in ("새 문서(N) Ctrl+N", "저장(Ctrl+S)", "File", "성장이음 열기", "받은 편지 12개", "")] == ["새 문서", "저장", "", "성장이음 열기", "", ""]
+    app = subprocess.Popen([str(ROOT / "tests" / "_bin" / "FakeSkydive.exe"), str(tmp_path / "g.txt")])
+    try:
+        import ctypes, ctypes.wintypes as W
+        u, found = ctypes.windll.user32, []
+        cb = ctypes.WINFUNCTYPE(W.BOOL, W.HWND, W.LPARAM)
+        def each(h, _):
+            p = W.DWORD(); u.GetWindowThreadProcessId(h, ctypes.byref(p))
+            if p.value == app.pid and u.IsWindowVisible(h) and u.GetWindowTextLengthW(h): found.append(h)
+            return True
+        for _ in range(50):
+            u.EnumWindows(cb(each), 0)
+            if found: break
+            time.sleep(0.1)
+        s = Screen(window=found[0]); s.look()
+        for _ in range(50):
+            if s.at: break
+            time.sleep(0.1)
+        assert s.at and "Control computer" not in s.names and all(H.clean(n) == n for n in s.names)
+        s.close()
+        raw = subprocess.run([str(ROOT / "bridge" / "LipDiveScreen.exe"), "0", str(found[0])], input=b"\n", capture_output=True, timeout=10).stdout.decode("utf-8")
+        assert "Control computer" in raw.strip().split("\t")
+    finally:
+        app.kill()
+
 def test_no_double_send():
     """잠깐 멈춘 사이 먼저 보낸 지시는, 말이 이어져도 다시 보내지 않는다."""
     from types import SimpleNamespace as N
@@ -175,11 +252,11 @@ def test_no_double_send():
     from lipdive.engine import Result
     fr = lambda a, b: [N(t=i / 30, crop=np.zeros((144, 144, 3), np.uint8), geom=np.zeros(14, np.float32)) for i in range(a, b)]
     seen, got = [], []
-    def final(clip, geom=None, stop=None):
+    def final(clip, geom=None, stop=None, names=()):
         seen.append(len(clip))
         return Result("크롬 열어 줘", 0.99, "send", whole=True)
     b = A.Brain.__new__(A.Brain); A.QObject.__init__(b)
-    b.store, b.warm, b.q, b.guess, b.sent_to, b.token = None, True, A.queue.Queue(), None, 0.0, 0
+    b.store, b.warm, b.q, b.guess, b.sent_to, b.token, b.screen = None, True, A.queue.Queue(), None, 0.0, 0, None
     b.engine = N(final=final, partial=lambda c: "")
     b.result.connect(lambda r, s: got.append(r.text), A.Qt.DirectConnection)
     class End(BaseException): pass
@@ -199,6 +276,10 @@ def test_no_double_send():
     assert got == ["크롬 열어 줘"]                               # 멈춘 채 끝나면 한 번만
     run(("start", fr(200, 210)), ("pause", fr(200, 260)), ("end", fr(200, 330)))
     assert len(got) == 3 and seen[-1] == 70                    # 이어진 말은 뒷부분만 새로 읽는다
+    keep = b.engine.final
+    def resumed(*a, **k): b.back += 1; return keep(*a, **k)
+    b.engine.final = resumed; run(("start", fr(400, 410)), ("pause", fr(400, 460)))
+    assert len(got) == 3                                       # 푸는 사이 말이 이어졌으면 보내지 않는다
 
 def test_face_files_copy(tmp_path):
     """한글 경로용 우회: 복사한 파일만으로 얼굴 찾기가 켜진다."""
@@ -213,3 +294,27 @@ def test_face_files_copy(tmp_path):
         m.close()
     finally:
         sb.__file__ = was
+
+def test_adapter_roundtrip():
+    """개인 보정값을 떼어 새 모델에 붙이면 학습하던 모델과 같은 답이 나온다."""
+    from lipdive import adapt as A, vsr
+    torch.manual_seed(0)
+    a = vsr.LipNet().eval(); start = {k: v.clone() for k, v in a.state_dict().items()}
+    x = torch.randn(1, 3, 16, 96, 96)
+    with torch.inference_mode(): same = torch.allclose(a.encoder.front(x), a.encoder.front.high(a.encoder.front.low(x)))
+    params = A.wrap(a); A.snapshot(params)
+    assert same and {k.split(".")[0] for k in params} >= {"ctc", "front", "proj"}
+    with torch.no_grad():
+        for p in params.values(): p += torch.randn_like(p) * 0.01
+    b = vsr.LipNet().eval(); b.load_state_dict(start); A.apply_adapter(b, A.snapshot(params))
+    with torch.inference_mode(): assert torch.allclose(a.encode(x), b.encode(x), atol=2e-4)
+    f = torch.randn(30, 256, 6, 6).half(); before = params["front.0.conv.0.weight"].detach().clone()
+    A._fit(a, params, [(f, "크롬 열어 줘")], torch.device("cpu"), 32, 2, 24, 2, 1e-3, 0)
+    assert not torch.equal(before, params["front.0.conv.0.weight"]) and not any(m.training for m in a.encoder.back.modules() if isinstance(m, torch.nn.Dropout))
+
+def test_natural_prefers_real_korean():
+    from lipdive.natural import Natural
+    n = Natural()
+    if n.kiwi:
+        a, b, c = n.score(["크롬 열어 줘", "밖을 답장이 열어 줘", "크롬 열어 줘"]); assert a > b + 5 and a == c
+    n.kiwi = None; assert not n.score(["크롬 열어 줘"]).any()          # 메모리가 적은 PC

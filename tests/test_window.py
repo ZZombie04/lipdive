@@ -54,10 +54,23 @@ def test_second_round_is_commands_only(win):
     clip, geom = np.zeros((2, 144, 144, 3), np.uint8), np.zeros((2, 14), np.float32)
     for t in win.commands.practice: win.store.add(t, clip, geom)
     win.practice.refresh()
-    assert win.practice.count.text() == "2바퀴  1 / 26"
+    assert win.practice.count.text() == f"2바퀴  1 / {sum(t in win.commands.known or t.endswith('줘') for t in win.commands.practice)}"
 
 def test_report_reads_old_and_new(win):
     p = win.practice
     p.show_report({"held_before": 1.0, "calib": {"top1": .2}}); assert p.report.text() == "익히기를 다시 눌러 주세요"
-    p.show_report({"after": {"command": {"n": 29, "top1": .76, "top3": .97}}, "auto": 1.01})
-    assert p.report.text().startswith("한 번에 맞힘 76%") and "보내기 전 확인" in p.report.text()
+    c = {"n": 29, "top1": .76, "top3": .97}
+    p.show_report({"version": E.VERSION - 1, "after": {"command": c}}); assert p.report.text() == "익히기를 다시 눌러 주세요"
+    p.show_report({"version": E.VERSION, "after": {"command": c, "practiced": c, "unseen": {"n": 9, "top1": .5, "top3": .7}}, "auto": 1.01})
+    assert p.report.text() == "연습한 지시 76%, 세 후보 안 97%   |   처음 하는 지시 50%, 세 후보 안 70%   |   보내기 전 확인"
+
+def test_confirmed_words_become_practice(win):
+    """켜 두었을 때만, 맞다고 확인한 말만 연습 녹화로 쌓인다."""
+    from dataclasses import replace
+    r = win.run_; ask = replace(ASK, take=(np.zeros((9, 144, 144, 3), np.uint8), np.zeros((9, 14), np.float32)))
+    r.ask(ask); r.nod("yes"); assert win.store.all() == []
+    r.keep.setChecked(True)
+    r.ask(ask); r.nod("no"); r.nod("yes")
+    assert [c.text for c in win.store.all()] == ["메일 열어 줘"] and A.settings()["keep"] is True
+    r.ask(ask); [r.nod("no") for _ in range(3)]
+    assert len(win.store.all()) == 1

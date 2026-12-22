@@ -171,11 +171,18 @@ class Front(nn.Module):
         self.conv2, self.conv3 = _res(64, 64, True), _res(64, 128)
         self.conv4, self.conv5 = _res(128, 256), _res(256, d)
 
-    def forward(self, x):
+    def low(self, x):
+        """(B, 3, T, 96, 96) → (B, T, 256, 6, 6). 누구에게나 같은 앞부분"""
         b, _, t = x.shape[:3]
         x = self.conv1(x).transpose(1, 2).flatten(0, 1)
-        x = self.conv5(self.conv4(self.conv3(self.conv2(x))))
-        return x.mean((2, 3)).view(b, t, -1)
+        return self.conv4(self.conv3(self.conv2(x))).unflatten(0, (b, t))
+
+    def high(self, x):
+        """(B, T, 256, 6, 6) → (B, T, 512). 개인 학습 때 함께 맞추는 뒷부분"""
+        return self.conv5(x.flatten(0, 1)).mean((2, 3)).unflatten(0, x.shape[:2])
+
+    def forward(self, x):
+        return self.high(self.low(x))
 
 
 class Encoder(nn.Module):

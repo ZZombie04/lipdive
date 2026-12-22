@@ -13,7 +13,7 @@ import cv2
 import numpy as np
 from PySide6.QtCore import QObject, QPointF, QRectF, QSize, Qt, QThread, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontDatabase, QImage, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
                                QLineEdit, QMessageBox, QProgressBar, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
 from . import __version__
@@ -34,7 +34,10 @@ QPushButton#main:disabled {{ background:#c9c9ce; border-color:#c9c9ce; }}
 QPushButton#tab {{ border:none; background:transparent; color:{SUB}; padding:8px 14px; font-weight:600; font-size:15px; }}
 QPushButton#tab:checked {{ color:{INK}; }}
 QPushButton:focus {{ border-color:{POINT}; }}
-QLabel#sub {{ color:{SUB}; }}
+QLabel#sub, QCheckBox {{ color:{SUB}; }}
+QCheckBox::indicator {{ width:16px; height:16px; border:1px solid #b9b9c0; border-radius:5px; background:#fff; }}
+QCheckBox::indicator:checked {{ border-color:{POINT}; background:{POINT}; image:url("{(ROOT / "assets" / "check.png").as_posix()}"); }}
+QCheckBox::indicator:focus {{ border-color:{POINT}; }}
 QLabel#prompt {{ font-size:34px; font-weight:700; }}
 QLabel#live {{ font-size:26px; font-weight:700; }}
 QProgressBar {{ background:{LINE}; border:none; border-radius:3px; max-height:6px; }}
@@ -139,6 +142,7 @@ class Brain(QObject):
     trained = Signal(object)
     progress = Signal(float, str)
     failed = Signal(str)
+    back = 0                                   # 멈춘 줄 알았는데 말이 이어진 횟수
 
     def __init__(self, store: Store):
         super().__init__()
@@ -147,20 +151,31 @@ class Brain(QObject):
         self.guess = None                      # (토막 끝 시각, 결과): 입이 멈칫한 사이 미리 풀어 둔 답
         self.sent_to = 0.0                     # 여기까지는 이미 보냈다. 말이 이어져도 다시 보내지 않는다.
         self.token = 0
+        self.screen = None                     # 앞에 있는 창의 단추 이름을 읽는 도우미
         threading.Thread(target=self._run, daemon=True).start()
 
     def put(self, kind, data=None):
         if kind in ("pause", "end", "start"):
             self.token += 1
-        self.q.put((kind, data, self.token, time.perf_counter()))
+        self.q.put((kind, data, self.token, self.back, time.perf_counter()))
+
+    def watch(self, on):
+        from .screen import Screen
+        if on and self.screen is None:
+            self.screen = Screen()
+        elif not on and self.screen:
+            self.screen.close()
+            self.screen = None
 
     def _run(self):
         quick(True)
+        sys.setswitchinterval(0.0002)          # 화면과 카메라 스레드를 기다리느라 판단이 두 배로 늦어지는 것을 막는다.
         try:
             from .engine import Engine
             self.engine = Engine(store=self.store)
             self.engine.warmup()
             self.warm = True
+            self.watch(settings().get("screen", True))
             self.ready.emit("")
         except Exception as e:                 # 화면에 이유를 보여 주고 끝낸다.
             self.failed.emit(f"{type(e).__name__}: {e}")
@@ -170,20 +185,26 @@ class Brain(QObject):
     def _loop(self):
         from .segment import resample
         while True:
-            kind, data, token, at = self.q.get()
+            kind, data, token, back, at = self.q.get()
             try:
                 if kind in ("pause", "end"):
                     data = [f for f in data if f.t > self.sent_to]
                     if len(data) < 12:
                         self.guess = None
                         continue
+                names = self.screen.recent() if self.screen else ()
                 if kind == "commands":
                     self.engine.set_commands(data)
                     self.engine.warmup((64, 96))
                 elif kind == "start":
                     self.guess = None
+                    if self.screen:
+                        self.screen.look()
                 elif kind == "pause":
-                    r = self.engine.final(*resample(data), stop=lambda: self.token > token + 1)
+                    r = self.engine.final(*resample(data), stop=lambda: self.token > token + 1 or self.back > back, names=names)
+                    if self.back > back:                   # 말이 이어졌으니 반쪽짜리 답은 버린다.
+                        self.guess = None
+                        continue
                     self.guess = (data[-1].t, r)
                     if r.action == "stop" or (r.action == "send" and r.whole):
                         self.guess, self.sent_to = None, data[-1].t
@@ -193,7 +214,7 @@ class Brain(QObject):
                     if g and abs(g[0] - data[-1].t) < 0.08:
                         self.result.emit(g[1], time.perf_counter() - at)
                     else:
-                        self.result.emit(self.engine.final(*resample(data)), time.perf_counter() - at)
+                        self.result.emit(self.engine.final(*resample(data), names=names), time.perf_counter() - at)
                 elif kind == "train":
                     quick(False)
                     try:
@@ -403,7 +424,7 @@ class Practice(QWidget):
                 n[c.text] += 1
         self.last = have[-1] if have else None
         if min(n.values()) >= 1:                                   # 둘째 바퀴부터는 실제로 쓸 지시만 되풀이한다.
-            n = {t: v for t, v in n.items() if t in self.win.commands.known} or n
+            n = {t: v for t, v in n.items() if t in self.win.commands.known or t.endswith("줘")} or n
         low = min(n.values())
         self.text = next(t for t in n if n[t] == low)              # 덜 찍은 문장부터
         done = sum(v > low for v in n.values())
@@ -482,11 +503,13 @@ class Practice(QWidget):
         self.refresh()
 
     def show_report(self, rep):
+        from .engine import VERSION
         c = (rep.get("after") or {}).get("command")
-        if not c:                                   # 예전 방식으로 익힌 기록
+        if not c or rep.get("version") != VERSION:  # 예전 방식으로 익힌 기록
             self.report.setText("익히기를 다시 눌러 주세요")
             return
-        out = [f"한 번에 맞힘 {c['top1'] * 100:.0f}%", f"세 후보 안 {c['top3'] * 100:.0f}%", f"시험 {c['n']}개"]
+        out = [f"{name} {x['top1'] * 100:.0f}%, 세 후보 안 {x['top3'] * 100:.0f}%"
+               for name, x in (("연습한 지시", rep["after"].get("practiced")), ("처음 하는 지시", rep["after"].get("unseen"))) if x]
         out.append("바로 보내기 켜짐" if rep.get("auto", 1.01) <= 1 else "보내기 전 확인")
         self.report.setText("   |   ".join(out))
 
@@ -503,6 +526,10 @@ class Run(QWidget):
         self.link = QPushButton("연결", clicked=win.sender.connect_)
         self.go = QPushButton("듣기 시작", objectName="main", clicked=win.toggle_listen, enabled=False)
         self.stop = QPushButton("멈춤", clicked=win.stop_all)
+        self.keep = QCheckBox("확인한 말을 연습 녹화로 저장", checked=bool(settings().get("keep")))
+        self.keep.toggled.connect(lambda on: save_settings(keep=on))
+        self.look = QCheckBox("화면 단추 이름 보기", checked=settings().get("screen", True))
+        self.look.toggled.connect(lambda on: (save_settings(screen=on), win.brain.warm and win.brain.watch(on)))
         l = QVBoxLayout(self)
         l.setContentsMargins(0, 0, 0, 0)
         l.setSpacing(14)
@@ -516,6 +543,11 @@ class Run(QWidget):
         box = card(None, self.live, *self.opts, None)
         l.addWidget(box, 3)
         l.addWidget(card(self.log, margin=14), 2)
+        foot = QHBoxLayout()
+        foot.addWidget(self.keep)
+        foot.addWidget(self.look)
+        foot.addStretch()
+        l.addLayout(foot)
         self.ask_timer = QTimer(self, singleShot=True, timeout=self.clear)
         self.clear()
 
@@ -538,8 +570,11 @@ class Run(QWidget):
 
     def pick(self, k):
         if self.pending and k < len(self.pending.options):
-            t = self.pending.options[k][0]
+            t, take = self.pending.options[k][0], self.pending.take
             self.clear()
+            if self.keep.isChecked() and take and take[1] is not None:      # 맞다고 확인한 말은 연습 녹화가 된다.
+                self.win.store.add(t, *take)
+                self.win.practice.refresh()
             self.win.send(t)
 
     def nod(self, g):
@@ -657,7 +692,10 @@ class Window(QWidget):
 
     # ── 흐름 ──
     def on_event(self, kind, seg):
-        self.talking = kind in ("start", "partial", "pause")
+        self.talking = kind in ("start", "partial", "pause", "again")
+        if kind == "again":
+            self.brain.back += 1
+            return
         if self.pages.currentIndex() == 0:
             if kind == "end":
                 self.practice.segment(seg)
@@ -740,6 +778,7 @@ class Window(QWidget):
 
     def closeEvent(self, e):
         self.cam.stop()
+        self.brain.watch(False)
         self.sender.sky.close()
         self.overlay.close()
         super().closeEvent(e)
@@ -785,14 +824,15 @@ def main():
     if fam:
         app.setFont(QFont(fam))
     app.setStyleSheet(QSS)
-    if not settings().get("consent"):
-        m = QMessageBox(QMessageBox.NoIcon, "LipDive", "웹캠으로 입모양을 읽습니다.\n연습할 때 찍는 얼굴 아래쪽 영상은 이 PC에만 저장됩니다.")
+    if settings().get("consent") != 2:
+        m = QMessageBox(QMessageBox.NoIcon, "LipDive", "웹캠으로 입모양을 읽습니다.\n연습할 때 찍는 얼굴 아래쪽 영상은 이 PC에만 저장됩니다.\n"
+                        "말할 때 앞에 있는 창의 단추와 메뉴 이름을 읽습니다. 저장하거나 밖으로 보내지 않습니다.")
         ok = m.addButton("동의", QMessageBox.AcceptRole)
         m.addButton("닫기", QMessageBox.RejectRole)
         m.exec()
         if m.clickedButton() is not ok:
             return 0
-        save_settings(consent=True)
+        save_settings(consent=2)
     w = Window()
     w.show()
     return app.exec()

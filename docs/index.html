@@ -126,7 +126,7 @@ footer p{flex-basis:100%}
  <h1>소리 없이 말하면<br>PC가 움직입니다</h1>
  <p class="lead">웹캠이 한국어 입모양을 읽어 ChatGPT 스카이다이브에 바로 지시합니다.</p>
  <div class="cta"><a class="btn" href="https://github.com/ZZombie04/lipdive/releases/latest/download/LipDive-Setup.exe">Windows용 받기</a><a class="btn line" href="https://github.com/ZZombie04/lipdive">코드 보기</a></div>
- <p class="meta">0.9 시험판 · 무료 · 오픈소스 · 영상은 내 PC 밖으로 나가지 않습니다</p>
+ <p class="meta">0.10 시험판 · 무료 · 오픈소스 · 영상은 내 PC 밖으로 나가지 않습니다</p>
  <div class="stage">
   <svg id="mouth" viewBox="0 0 560 260" role="img" aria-label="말하는 입모양"><path fill="#f5f5f7" d="M70 130C140 70 210 48 252 48C268 48 275 56 280 62C285 56 292 48 308 48C350 48 420 70 490 130C430 206 350 232 280 232C210 232 130 206 70 130Z"/><path fill="#0a66ff" d="M130 130C190 104 240 100 280 104C320 100 370 104 430 130C380 164 330 176 280 176C230 176 180 164 130 130Z"/></svg>
   <div class="say" aria-live="off"><span class="pill sent" id="pill"><i></i><span id="txt">크롬 열어 줘</span></span></div>
@@ -139,7 +139,7 @@ footer p{flex-basis:100%}
  <p class="lead r">글자를 받아 적고 끝나지 않습니다. 말을 마치는 순간 스카이다이브가 받아 화면을 직접 조작합니다.</p>
  <ol class="flow">
   <li class="r"><span class="n">1</span><h3>입모양</h3><p class="s">단추를 누르지 않습니다. 입이 움직이면 시작하고 멈추면 한마디로 자릅니다.</p></li>
-  <li class="r"><span class="n">2</span><h3>한국어</h3><p class="s">초성·중성·종성으로 읽고, 등록된 지시와 견줘 문장을 고릅니다.</p></li>
+  <li class="r"><span class="n">2</span><h3>한국어</h3><p class="s">초성·중성·종성으로 읽고, 말이 되는 지시 가운데 가장 맞는 문장을 고릅니다.</p></li>
   <li class="r"><span class="n">3</span><h3>스카이다이브</h3><p class="s">끄덕이면 보내고, 고개를 저으면 다음 후보로 넘어갑니다. “멈춰” 하면 멈춥니다.</p></li>
  </ol>
 </div></section>
@@ -148,22 +148,22 @@ footer p{flex-basis:100%}
  <div>
   <h2 class="r">봄, 몸, 폼.<br>입모양은 같습니다</h2>
   <p class="lead r">한국어는 입술만 보아서는 구별되지 않는 소리가 많습니다. 그래서 세 가지를 함께 봅니다.</p>
-  <ul class="ways r"><li><b>등록된 지시</b><span class="s">136개 문장과 견줍니다. 내 지시를 더할 수 있습니다.</span></li><li><b>흐름과 길이</b><span class="s">자모가 이어지는 흐름과 말한 길이가 맞는 쪽을 고릅니다.</span></li><li><b>내 입모양</b><span class="s">연습 녹화로 모델을 나에게 맞춥니다.</span></li></ul>
+  <ul class="ways r"><li><b>지시의 짜임</b><span class="s">‘무엇을 어떻게 해 줘’ 꼴이면 처음 하는 말도 받습니다. 두 동작을 이어도 됩니다.</span></li><li><b>흐름과 길이</b><span class="s">우리말로 자연스럽고, 말한 길이가 맞는 쪽을 고릅니다.</span></li><li><b>내 입모양</b><span class="s">연습 녹화로 모델을 나에게 맞춥니다.</span></li></ul>
  </div>
  <div class="trio r" id="trio" aria-label="같은 입모양 세 낱말"><div><svg viewBox="60 20 440 230"></svg><b>봄</b></div><div><svg viewBox="60 20 440 230"></svg><b>몸</b></div><div><svg viewBox="60 20 440 230"></svg><b>폼</b></div></div>
 </div></section>
 
 <section id="speed" class="dark"><div class="w">
- <h2 class="r">입을 다물고<br>0.6초</h2>
+ <h2 class="r">입을 다물고<br>0.7초</h2>
  <p class="lead r">입이 멈칫하면 미리 풀기 시작합니다. 말이 끝났다고 판단할 즈음에는 답이 나와 있습니다.</p>
- <div class="time"><div class="bar r"><span class="a" style="flex:250">멈춤 확인</span><span class="b" style="flex:220">판단</span><span class="c" style="flex:130">전송</span></div>
- <div class="keys r"><span>멈춤 확인 <b>250ms</b></span><span>판단 <b>220ms</b></span><span>전송 <b>130ms</b></span></div></div>
- <p class="fine r">인텔 Core Ultra 7 258V(Arc 140V)에서 3초 길이의 말하는 영상을 웹캠 자리에 넣고 시험용 입력창으로 보낸 값, 4회 평균입니다. 등록된 지시 기준이며, 스카이다이브가 화면을 조작하는 시간은 들어 있지 않습니다.</p>
+ <div class="time"><div class="bar r"><span class="a" style="flex:210">멈춤 확인</span><span class="b" style="flex:360">판단</span><span class="c" style="flex:130">전송</span></div>
+ <div class="keys r"><span>멈춤 확인 <b>210ms</b></span><span>판단 <b>360ms</b></span><span>전송 <b>130ms</b></span></div></div>
+ <p class="fine r">인텔 Core Ultra 7 258V(Arc 140V)에서 짧은 지시를 잰 값이며, 전송은 시험용 입력창 기준입니다. 열여섯 글자짜리 긴 문장은 약 1초입니다. 스카이다이브가 화면을 조작하는 시간은 들어 있지 않습니다.</p>
 </div></section>
 
 <section><div class="w">
  <h2 class="r">쓸수록이 아니라<br>연습한 만큼</h2>
- <p class="lead r">문장 40개, 그다음 지시 26개를 소리 없이 따라 말하고 ‘익히기’를 누릅니다. 학습에 쓰지 않은 녹화로 정확도를 재고, 나아졌을 때만 바꿉니다.</p>
+ <p class="lead r">서로 다른 문장 120개를 소리 없이 따라 말하고 ‘익히기’를 누릅니다. 학습에 쓰지 않은 녹화로 정확도를 재고, 나아졌을 때만 바꿉니다.</p>
  <figure class="r"><img src="practice.png" width="1960" height="1240" loading="lazy" alt="연습 화면. 가운데에 따라 말할 문장이 크게 보인다"></figure>
 </div></section>
 
@@ -171,8 +171,8 @@ footer p{flex-basis:100%}
  <h2 class="r">아직 어려운 것</h2>
  <table class="r">
   <tr><th>시험판</th><td>실제 스카이다이브로 보내기, 여러 사람에게서의 정확도, 엔비디아 그래픽은 아직 확인하는 중입니다.</td></tr>
-  <tr><th>정확도</th><td>한 사람이 43개를 연습한 뒤, 학습에 쓰지 않은 지시 29개로 재면 한 번에 79%, 세 후보 안에서 97%를 맞혔습니다. 연습 전에는 31%였습니다. 작은 표본이라 실제로는 조금 낮을 수 있고, 사람마다 다릅니다.</td></tr>
-  <tr><th>자유 문장</th><td>등록하지 않은 문장은 아직 알아듣지 못해 꺼 두었습니다. 필요한 말은 내 지시로 추가합니다.</td></tr>
+  <tr><th>정확도</th><td>한 사람이 93번 연습한 뒤 잰 값입니다. 연습한 지시는 한 번에 95%, 세 후보 안에서 100%를 맞혔습니다. 연습하지 않은 지시는 65%와 86%, 기본 목록에도 없는 말은 51%와 70%입니다. 작은 표본이고, 사람마다 다릅니다.</td></tr>
+  <tr><th>일상 문장</th><td>“비가 많이 와서 버스를 탔어요” 같은 말은 받아 적지 않습니다. PC에 시키는 말만 알아듣습니다.</td></tr>
   <tr><th>연습 전</th><td>모든 지시를 보내기 전에 묻습니다. 바로 보내기는 내 시험 정확도가 95%를 넘는 구간에서만 켜집니다.</td></tr>
   <tr><th>옆모습·어두운 곳</th><td>얼굴을 돌리면 하던 말을 버립니다. 정면과 밝은 조명이 필요합니다.</td></tr>
   <tr><th>그래픽 없는 PC</th><td>CPU로도 돌아가지만 느립니다. 인텔 Arc나 엔비디아를 권합니다.</td></tr>
@@ -185,6 +185,7 @@ footer p{flex-basis:100%}
   <tr><th>늘 묻는 말</th><td>보내기, 삭제, 결제, 제출처럼 되돌리기 어려운 지시는 확신이 높아도 끄덕임을 기다립니다.</td></tr>
   <tr><th>관리자 권한</th><td>스카이다이브에 글을 넣는 작은 프로그램 하나만 씁니다. 할 수 있는 일은 다섯 가지이고 코드는 한 파일입니다.</td></tr>
   <tr><th>영상</th><td>PC 안에서만 처리합니다. 연습 녹화는 내 폴더에만 남고, 지울 수 있습니다.</td></tr>
+  <tr><th>화면</th><td>앞에 있는 창의 단추 이름을 읽어 후보를 고를 때만 씁니다. 저장하거나 보내지 않으며 끌 수 있습니다.</td></tr>
  </table>
 </div></section>
 
@@ -193,7 +194,7 @@ footer p{flex-basis:100%}
  <ol class="steps">
   <li class="r"><div><h3>받아서 실행</h3><p>서명이 없는 프로그램이라 Windows가 경고합니다. ‘추가 정보’에서 ‘실행’을 누릅니다.</p></div></li>
   <li class="r"><div><h3>기다리기</h3><p>구성 요소와 입모양 모델(290MB)을 원래 배포처에서 받습니다. 디스크 여유 8GB가 필요합니다.</p></div></li>
-  <li class="r"><div><h3>연습하고 익히기</h3><p>40문장 한 바퀴, 지시 26개 한 바퀴를 하고 익히기를 누릅니다.</p></div></li>
+  <li class="r"><div><h3>연습하고 익히기</h3><p>120문장 한 바퀴를 하고 익히기를 누릅니다.</p></div></li>
   <li class="r"><div><h3>연결하고 말하기</h3><p>Windows 확인 창에서 승인한 뒤 <code>Ctrl+Alt+L</code>로 듣기를 켭니다.</p></div></li>
  </ol>
  <p class="fine">Windows 10(2004) 이상 64비트 · 웹캠 · 스카이다이브를 쓸 수 있는 ChatGPT 데스크톱 앱 필요</p>
@@ -236,7 +237,7 @@ function at(k,t){for(var i=1;i<k.length;i++)if(t<k[i][0]){var a=k[i-1],b=k[i],u=
  return[k[k.length-1][1],k[k.length-1][2]]}
 
 var m=document.getElementById('mouth'),pill=document.getElementById('pill'),txt=document.getElementById('txt'),
-lines=['크롬 열어 줘','유튜브에서 음악 찾아 줘','이거 요약해 줘','오늘 일정 알려 줘','다음 탭으로 가 줘'],li=0,k,t0,run=0,seen=true;
+lines=['크롬 열어 줘','유튜브에서 음악 찾아 줘','첫 번째 메일 열어서 요약해 줘','새 문서 눌러 줘','다음 탭으로 가 줘'],li=0,k,t0,run=0,seen=true;
 function start(s){k=keys(s);k.s=s;t0=performance.now();pill.classList.remove('sent');txt.textContent='\u00a0';if(!run){run=1;requestAnimationFrame(tick)}}
 function tick(now){var t=now-t0,end=k[k.length-1][0],r=at(k,t);put(m,r[0]);
  if(t<end)txt.textContent=k.s.slice(0,r[1])||'\u00a0';else{txt.textContent=k.s;if(t>end+260)pill.classList.add('sent')}

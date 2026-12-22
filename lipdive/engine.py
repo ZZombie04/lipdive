@@ -1,4 +1,7 @@
-"""입모양 한 토막 → 문장 후보와 처리 방법."""
+"""입모양 한 토막 → 문장 후보와 처리 방법.
+
+등록된 지시와 지시의 짜임(grammar.py)에서 나올 수 있는 모든 말을 함께 견준다.
+"""
 from __future__ import annotations
 
 import itertools
@@ -15,8 +18,10 @@ import torch.nn.functional as F
 from . import decode as D
 from . import hangul as H
 from . import vsr
+from .grammar import Grammar
 from .memory import Memory
-from .store import DATA, HOME, ROOT, Store, recrop, stretch
+from .natural import Natural
+from .store import DATA, HOME, LONGEST, ROOT, Store, recrop, speak, spoken
 
 BASE = HOME / "models" / "olkavs" / "multiview_lip.pt"
 PERSONAL = DATA / "personal"
@@ -89,26 +94,29 @@ class Result:
     raw: str = ""
     fit: float = -9.0         # 입모양 자체와 맞는 정도(자모 하나당). 0 에 가까울수록 잘 맞는다.
     whole: bool = False       # 말이 끝맺어졌는지. 끝맺은 지시는 기다리지 않고 보낸다.
+    take: tuple | None = None # 이 말을 읽은 토막과 입 둘레 값
 
 
 @dataclass
 class Weights:
-    ctc: float = 0.05         # 자모의 순서. 소리 없는 입모양에서는 잘 흔들려 조금만 본다.
-    att: float = 1.0          # 말의 흐름. 가장 믿을 만하다.
-    lm: float = 0.0
-    length: float = 0.7       # 자모 하나마다 더하는 값(짧은 문장 쏠림 방지)
-    command: float = 12.0     # 자유 문장과 겨룰 때 등록된 지시문에 주는 점수
+    ctc: float = 0.2          # 자모의 순서
+    att: float = 1.0          # 입모양을 보고 잰 말의 흐름. 가장 믿을 만하다.
+    habit: float = 1.1        # 입모양을 보지 않고도 지어낼 말이면 그만큼 뺀다.
+    natural: float = 0.7      # 우리말로 자연스러운 정도
+    length: float = 0.0       # 자모 하나마다 더하는 값
+    command: float = 3.0      # 등록된 지시에 주는 점수
+    screen: float = 2.0       # 지금 화면에 보이는 이름을 부르는 말에 주는 점수
+    loose: float = 9.0        # 짜임을 벗어난 낱말 하나에 빼는 점수
+    chain: float = 4.0        # 두 동작을 이은 말에서 빼는 점수
     memory: float = 1.5       # 연습 녹화와 닮은 정도
     temp: float = 3.0
     auto: float = 1.01        # 이 확신 이상이면 묻지 않고 보낸다. 연습 전에는 1 을 넘겨 두어 늘 확인을 받는다.
-    ask: float = 0.12         # 이보다 낮으면 보내지 않는다.
-    fit: float = -99.0        # 입모양과 이만큼도 맞지 않으면 등록된 지시로 보지 않는다. 사람마다 달라 연습 뒤에 정한다.
+    ask: float = 0.08         # 이보다 낮으면 보내지 않는다.
+    fit: float = -99.0        # 입모양과 이만큼도 맞지 않으면 묻지 않고 보내지는 않는다. 사람마다 달라 연습 뒤에 정한다.
     scale: float = 1.1        # 입 둘레를 자르는 배율
     beat: float = 0.5         # 말한 길이가 문장 길이와 맞는 정도. 연습 뒤에는 더 크게 본다.
-    beat0: float = 32.0       # 말한 길이(장면 수) = beat0 + beat1 x 글자 수
-    beat1: float = 5.0
-    free: bool = False        # 등록하지 않은 문장도 받아들일지. 시험을 통과해야 켜진다.
-    pace: float = 1.5         # 말 빠르기. 소리 없이 또박또박 말하면 바탕 모델이 배운 말보다 느려서 이만큼 당긴다.
+    beat0: float = 17.0       # 말한 길이(장면 수) = beat0 + beat1 x 글자 수
+    beat1: float = 4.7
 
 
 @dataclass
@@ -117,25 +125,99 @@ class Parts:
     texts: list[str]
     ctc: np.ndarray
     att: np.ndarray
-    lm: np.ndarray
-    size: np.ndarray
+    blind: np.ndarray         # 입모양을 보지 않고 잰 점수
     known: np.ndarray
+    loose: np.ndarray
     mem: np.ndarray
-    syl: np.ndarray           # 글자 수
     frames: float             # 말한 길이
+    names: list[str] = field(default_factory=list)      # 뜻이 같은 말끼리 같은 이름
+    shown: np.ndarray | float = 0.0                     # 화면에 보이는 이름을 부르는지
+    natural: np.ndarray | float = 0.0
+
+    def __post_init__(self):
+        self.size = np.array([float(len(H.encode(t))) for t in self.texts])
+        self.syl = np.array([float(len(t.replace(" ", ""))) for t in self.texts])
+        self.chain = np.array([float("서 " in t or "고 " in t) for t in self.texts]) * (1 - self.known)
+        self.names = self.names or list(self.texts)
 
     def total(self, w: Weights) -> np.ndarray:
         z = (self.frames / np.maximum(1.0, w.beat0 + w.beat1 * self.syl) - 1) / 0.16
-        return (w.ctc * self.ctc + w.att * self.att + w.lm * self.lm + w.length * self.size
-                + w.command * self.known + w.memory * np.maximum(0.0, self.mem) - w.beat * np.minimum(0.5 * z * z, 40.0))
+        return (w.ctc * self.ctc + w.att * self.att - w.habit * self.blind + w.natural * self.natural + w.length * self.size + w.command * self.known + w.screen * self.shown
+                - w.loose * self.loose - w.chain * self.chain + w.memory * np.maximum(0.0, self.mem) - w.beat * np.minimum(0.5 * z * z, 40.0))
 
-    def prob(self, w: Weights) -> np.ndarray:
+    def order(self, w: Weights) -> list[tuple[str, str, float]]:
+        """(묶음 이름, 문장, 확신) 목록. 확신이 큰 것부터. 뜻이 같은 말은 하나로 묶는다."""
         t = self.total(w)
         p = np.exp((t - t.max()) / w.temp)
-        return p / p.sum()
+        p /= p.sum()
+        best: dict[str, list] = {}
+        for i in np.argsort(-p):
+            e = best.setdefault(self.names[i], [self.texts[i], 0.0])
+            e[1] += float(p[i])
+        return sorted(((n, a, b) for n, (a, b) in best.items()), key=lambda x: -x[2])
+
+    def ranked(self, w: Weights) -> list[tuple[str, float]]:
+        return [(t, p) for _, t, p in self.order(w)]
 
 
-VERSION = 2     # 학습과 채점 방식이 바뀌면 올린다. 예전 방식으로 익힌 값은 쓰지 않는다.
+SEEK = (0.9, 8.0)   # 후보를 모을 때의 habit 과 loose. 마지막 채점보다 너그럽게 잡아 정답을 놓치지 않는다.
+NEAR = 48           # 등록된 지시 가운데 자세히 볼 수
+VERSION = 3     # 학습과 채점 방식이 바뀌면 올린다. 예전 방식으로 익힌 값은 쓰지 않는다.
+
+
+class Eyes:
+    """신경망 한 벌과, 아무것도 보여 주지 않았을 때의 기준값."""
+
+    def __init__(self, engine: "Engine", net, blind: torch.Tensor | None = None):
+        self.net, self.engine = net, engine
+        self.walker = D.Walker(net, 32 if engine.dev.type != "cpu" else 16)
+        self.blind = self.blank() if blind is None else blind.float().cpu()
+        self.reset()
+
+    @torch.inference_mode()
+    def blank(self) -> torch.Tensor:
+        """입이 없는 회색 화면을 보았을 때의 특징"""
+        x = vsr.normalize(np.random.default_rng(0).normal(128, 6, (64, 96, 96, 3)).clip(0, 255).astype(np.uint8))[None]
+        return self.net.encode(x.to(self.engine.dev), torch.zeros(1, 64, dtype=torch.bool, device=self.engine.dev))[0].mean(0).float().cpu()
+
+    def reset(self):
+        """등록된 지시마다 '보지 않고 잰 점수'를 미리 재 둔다."""
+        h = self.blind.to(next(self.net.parameters()))[None, None].expand(1, 64, -1)
+        self.pool_blind = self.attend(h, torch.zeros(1, 64, dtype=torch.bool, device=self.engine.dev))
+
+    @torch.inference_mode()
+    def attend(self, h: torch.Tensor, mask: torch.Tensor, pick=None) -> np.ndarray:
+        """등록된 지시의 흐름 점수. h: (1, n, D), pick: 볼 지시의 번호(NEAR 개). 없으면 모두"""
+        e = self.engine
+        out, all_ = [], e.pool_batches
+        if pick is not None:
+            ix = torch.as_tensor(np.resize(pick, NEAR), device=self.engine.dev)
+            all_ = [tuple(torch.cat([b[k] for b in all_]).index_select(0, ix) for k in (0, 1))]
+        for inp, tgt in all_:
+            B = inp.size(0)
+            lp = self.net.att(h.expand(B, -1, -1), inp, mask.expand(B, -1))
+            out.append(lp.gather(2, tgt[..., None])[..., 0].masked_fill(tgt == 0, 0).sum(1).float().cpu().numpy())
+        return np.concatenate(out)[: len(e.pool) if pick is None else len(pick)]
+
+    def judge(self, h, mask, lp: torch.Tensor, mem: dict[str, float], frames: float, w: Weights, stop=None) -> Parts:
+        """h: (1, n, D) 특징, mask: 빈자리, lp: (T, 72) 자모 로그 확률, mem: 연습 녹화와 닮은 정도, frames: 말한 길이"""
+        e = self.engine
+        alike = np.array(D.ctc_scores(lp, e.pool)) + 0.35 * e.pool_size + 4 * np.array([mem.get(t, 0.0) for t in e.pool])
+        near = np.sort(np.argsort(-alike)[:NEAR])                                 # 자모와 연습 녹화로 보아 가까운 지시만 자세히 본다.
+        texts, att, blind = [e.pool[i] for i in near], self.attend(h, mask, near), self.pool_blind[near]
+        known = [1.0] * len(texts)
+        loose = [0.0] * len(texts)
+        have = set(texts)
+        most = 2.9 * ((frames / 0.72 - w.beat0) / max(1.0, w.beat1) + 1)          # 이 길이에 담을 수 있는 자모 수
+        got = {t: (a, b, k) for t, a, b, k in self.walker.search(h, mask, self.blind, e.grammar, SEEK[0], SEEK[1], int(np.clip(most, 14, 52)), stop) if t not in have}
+        near = sorted(got, key=lambda t: -(got[t][0] - SEEK[0] * got[t][1] - SEEK[1] * got[t][2]))[:120]
+        if near:
+            a, b, k = zip(*(got[t] for t in near))
+            texts, att, blind = texts + near, np.r_[att, a], np.r_[blind, b]
+            known, loose = known + [float(t in e.cmd.known) for t in near], loose + [float(x) for x in k]
+        return Parts(texts, np.maximum(D.ctc_scores(lp, texts), -400.0), att, blind, np.array(known), np.array(loose),
+                     np.array([mem.get(t, 0.0) for t in texts]), frames, [e.grammar.plain(t) for t in texts],
+                     np.array([float(e.grammar.on_screen(t)) for t in texts]), e.natural.score(texts))
 
 
 class Engine:
@@ -145,155 +227,97 @@ class Engine:
         self.w = Weights()
         self.personal = Path(personal)
         self.store = store
-        self.net = net or vsr.load(BASE, self.dev)
-        self.speech = D.Speech(self.net)      # 문장 흐름을 보는 부분은 익힌 뒤에도 그대로다.
-        self.kiwi = None
         self.lock = threading.Lock()
+        self.natural = Natural()
+        if self.natural.kiwi is None:         # 메모리가 적은 PC 에서는 해독기의 말버릇을 덜 뺀다.
+            self.w.habit, self.w.natural = 0.7, 0.0
         self.memory: Memory | None = None
         self.trained = False
         self._prepare_pool()
-        self.reload_personal()
+        if not self.reload_personal():
+            self.eyes = Eyes(self, net or vsr.load(BASE, self.dev))
 
     # ── 개인 설정 ──
-    def reload_personal(self):
-        f = self.personal / "weights.json"
+    def reload_personal(self) -> bool:
+        """내 입모양에 맞춘 모델이 있으면 그것을 쓴다."""
+        f, a = self.personal / "weights.json", self.personal / "adapter.pt"
         d = json.loads(f.read_text("utf-8")) if f.exists() else {}
-        a = self.personal / "adapter.pt"
-        if d.get("version") == VERSION:
+        mine = d.get("version") == VERSION and a.exists()
+        if mine:
             for k, v in d.items():
                 if hasattr(self.w, k):
                     setattr(self.w, k, v)
-        if d.get("version") == VERSION and a.exists():
             from .adapt import apply_adapter
+            state = torch.load(a, map_location="cpu", weights_only=True)
             with self.lock:
-                self.net = None               # 두 벌을 함께 들고 있지 않는다.
-                self.net = apply_adapter(vsr.load(BASE, self.dev), torch.load(a, map_location="cpu", weights_only=True))
+                self.eyes = None              # 두 벌을 함께 들고 있지 않는다.
+                self.eyes = Eyes(self, apply_adapter(vsr.load(BASE, self.dev), state), state["blind"])
             self.trained = True
         if self.store:
             self.remember([(c.text, c.load()[1]) for c in self.store.all()])
+        return mine
 
     def remember(self, items: list[tuple[str, np.ndarray]]):
         """items: (문장, 입 둘레 값)"""
         self.memory = Memory([(H.clean(t), g) for t, g in items]) if len(items) >= 6 else None
 
     def _prepare_pool(self):
-        """등록된 지시문을 한 묶음으로 미리 만들어 둔다. 크기가 늘 같아 GPU 가 한 번만 준비한다."""
+        """등록된 지시를 묶음으로 미리 만들어 둔다. 크기가 늘 같아 GPU 가 한 번만 준비한다."""
         self.pool = self.cmd.texts
+        self.pool_size = np.array([len(H.encode(t)) for t in self.pool])
+        self.grammar = Grammar(fixed=self.cmd.texts, extra=self.cmd.mine)
         seqs = [H.encode(t) for t in self.pool]
-        L, B = math.ceil((max(map(len, seqs)) + 1) / 8) * 8, math.ceil(len(seqs) / 16) * 16
-        inp, tgt = torch.zeros(B, L, dtype=torch.long), torch.zeros(B, L, dtype=torch.long)
-        inp[:, 0] = H.SOS
-        for b, q in enumerate(seqs):
-            inp[b, 1:len(q) + 1] = torch.tensor(q)
-            tgt[b, :len(q) + 1] = torch.tensor([*q, H.EOS])
-        self.pool_inp, self.pool_tgt = inp.to(self.dev), tgt.to(self.dev)
-        self.pool_size = self._n(self.pool)
-        self.pool_lm, self.pool_syl = self._lm(self.pool), self._syl(self.pool)
+        L, B = math.ceil((max(map(len, seqs)) + 1) / 8) * 8, 144
+        self.pool_batches = []
+        for i in range(0, len(seqs), B):
+            inp, tgt = torch.zeros(B, L, dtype=torch.long), torch.zeros(B, L, dtype=torch.long)
+            inp[:, 0] = H.SOS
+            for b, q in enumerate(seqs[i:i + B]):
+                inp[b, 1:len(q) + 1] = torch.tensor(q)
+                tgt[b, :len(q) + 1] = torch.tensor([*q, H.EOS])
+            self.pool_batches.append((inp.to(self.dev), tgt.to(self.dev)))
 
     def set_commands(self, commands: Commands):
         with self.lock:
             self.cmd = commands
             self._prepare_pool()
-
-    @staticmethod
-    def _syl(texts):
-        return np.array([float(len(t.replace(" ", ""))) for t in texts])
-
-    def _lm(self, texts):
-        """낱말 이어짐 점수. 무게를 줄 때만 형태소 분석기를 올린다(메모리를 많이 쓴다)."""
-        if not self.w.lm:
-            return np.zeros(len(texts))
-        if self.kiwi is None:
-            from kiwipiepy import Kiwi
-            self.kiwi = Kiwi()
-        return np.array([self.kiwi.analyze(t, top_n=1)[0][1] for t in texts])
+            self.eyes.reset()
 
     # ── 신경망 ──
     @torch.inference_mode()
-    def attend(self, net, h: torch.Tensor, mask: torch.Tensor) -> np.ndarray:
-        """등록된 지시문 모두의 흐름 점수. h: (1, n, D)"""
-        B = self.pool_inp.size(0)
-        lp = net.att(h.expand(B, -1, -1), self.pool_inp, mask.expand(B, -1))
-        s = lp.gather(2, self.pool_tgt[..., None])[..., 0].masked_fill(self.pool_tgt == 0, 0).sum(1)
-        return s.float().cpu().numpy()[: len(self.pool)]
-
-    @torch.inference_mode()
-    def _encode(self, raw: np.ndarray, pool: bool = True):
-        """raw: 저장 배율의 토막 (T, 144, 144, 3) → 특징 (1, T', D), 자모 로그 확률 (T', 72), 지시문 점수"""
-        x = vsr.normalize(recrop(stretch(raw, 1 / self.w.pace), self.w.scale))
+    def _encode(self, raw: np.ndarray, geom: np.ndarray | None = None):
+        """raw: 저장 배율의 토막 (T, 144, 144, 3) → 특징 (1, n, D), 빈자리, 자모 로그 확률 (T', 72)"""
+        x = vsr.normalize(recrop(speak(raw, geom), self.w.scale))
         T = x.size(1)
         n = max(64, math.ceil(T / 32) * 32)   # 길이 종류를 줄여 GPU 준비 시간을 아낀다.
         x = F.pad(x, (0, 0, 0, 0, 0, n - T))[None]
         mask = (torch.arange(n)[None] >= T).to(self.dev)
-        with self.lock:
-            f = self.net.encode(x.to(self.dev), mask)
-            lp = self.net.ctc(f)[0, :T].float().cpu()
-            att = self.attend(self.net, f, mask) if pool and self.dev.type != "cpu" else None
-            return f[:, :T].float().cpu(), lp, att
+        h = self.eyes.net.encode(x.to(self.dev), mask)
+        return h, mask, self.eyes.net.ctc(h)[0, :T].float().cpu()
 
-    def warmup(self, lengths=(64, 96, 128, 160)):
+    def warmup(self, lengths=(64, 96, 128, LONGEST)):
         """가장 긴 한마디(8초)까지 모든 길이를 미리 한 번씩 돌려 둔다. 처음 쓰는 길이는 GPU 준비에 몇 초가 걸린다."""
         for n in lengths:
-            self.final(np.random.randint(0, 255, (int(n * self.w.pace) - 2, 144, 144, 3), np.uint8), stop=lambda: True)
-
-    def partial(self, raw: np.ndarray) -> str:
-        return D.greedy(self._encode(raw, pool=False)[1].numpy())
+            self.final(np.random.randint(0, 255, (int(n / 0.95) + 8, 144, 144, 3), np.uint8))
 
     # ── 최종 판단 ──
-    def closed(self, feat: torch.Tensor, lp: torch.Tensor, att: np.ndarray | None, mem: dict[str, float], frames: float) -> Parts:
-        """등록된 지시문을 모두 채점한다. feat: (1, T, D) CPU, lp: (T, 72), att: 흐름 점수, mem: 연습 녹화와 닮은 정도"""
-        pool, ctc = self.pool, D.ctc_scores(lp, self.pool)
-        keep = np.arange(len(pool))
-        if att is None:                       # GPU 가 없으면 가망 있는 것만 골라 채점한다.
-            top = np.argsort(-(ctc + 0.35 * self.pool_size))[:40]
-            keep = np.array(sorted({*top.tolist(), *(i for i, t in enumerate(pool) if mem.get(t, 0.0) > 1.0)}))
-            att = np.zeros(len(pool))
-            att[keep] = self.speech.score(feat, [pool[i] for i in keep])
-        texts = [pool[i] for i in keep]
-        return Parts(texts, np.maximum(ctc[keep], -400.0), att[keep], self.pool_lm[keep], self.pool_size[keep], np.ones(len(texts)),
-                     np.array([mem.get(t, 0.0) for t in texts]), self.pool_syl[keep], frames)
-
-    def widen(self, a: Parts, feat: torch.Tensor, lp: torch.Tensor, mem: dict[str, float], stop=None) -> Parts:
-        """자유 문장 후보를 보탠다."""
-        more = [t for t, _ in D.joint(self.speech, feat, lp.numpy(), stop=stop)[:10] if t not in self.cmd.known]
-        more += [t for t in mem if t not in self.cmd.known and t not in more]     # 연습한 자유 문장
-        if not more:
-            return a
-        return Parts(a.texts + more, np.r_[a.ctc, np.maximum(D.ctc_scores(lp, more), -400.0)], np.r_[a.att, self.speech.score(feat, more)],
-                     np.r_[a.lm, self._lm(more)], np.r_[a.size, self._n(more)], np.r_[a.known, np.zeros(len(more))],
-                     np.r_[a.mem, [mem.get(t, 0.0) for t in more]], np.r_[a.syl, self._syl(more)], a.frames)
-
-    def parts(self, feat, lp, att, mem, frames) -> Parts:
-        return self.widen(self.closed(feat, lp, att, mem, frames), feat, lp, mem)
-
-    def ranked(self, a: Parts) -> list[tuple[str, float]]:
-        """(문장, 확신) 목록. 확신이 큰 것부터."""
-        p = a.prob(self.w)
-        return [(a.texts[i], float(p[i])) for i in np.argsort(-p)]
-
-    @staticmethod
-    def _n(texts):
-        return np.array([len(H.encode(t)) for t in texts])
-
     @staticmethod
     def _fit(lp: torch.Tensor, text: str) -> float:
-        """가장 그럴듯한 길에 견준 이 문장의 점수. 등록된 지시 가운데 '그나마 닮은 것'을 고르는 착각을 막는다."""
+        """가장 그럴듯한 길에 견준 이 문장의 점수. 자모 하나당."""
         return float((D.ctc_scores(lp, [text])[0] - lp.max(1).values.sum().item()) / max(1, len(H.encode(text))))
 
-    ENDINGS = ("줘", "주세요", "해", "춰", "만", "요", "다", "까")
+    ENDINGS = ("줘", "주세요", "해", "춰", "만")
 
-    def final(self, raw: np.ndarray, geom: np.ndarray | None = None, stop=None) -> Result:
-        feat, lp, att = self._encode(raw)
-        letters = D.greedy(lp.numpy())
-        mem = self.memory.match(geom) if self.memory is not None and geom is not None else {}
-        a = self.closed(feat, lp, att, mem, len(raw))
-        ranked = self.ranked(a)
-        fit = self._fit(lp, ranked[0][0])
-        if self.w.free and (fit < self.w.fit or ranked[0][1] < self.w.auto):   # 자유 문장까지 넓혀 다시 본다.
-            ranked = self.ranked(self.widen(a, feat, lp, mem, stop))
-            fit = self._fit(lp, ranked[0][0])
+    def final(self, raw: np.ndarray, geom: np.ndarray | None = None, stop=None, names=()) -> Result:
+        """names: 지금 화면에 보이는 단추와 메뉴 이름"""
+        with self.lock:
+            self.grammar.show(names)
+            h, mask, lp = self._encode(raw, geom)
+            mem = self.memory.match(geom) if self.memory is not None and geom is not None else {}
+            ranked = self.eyes.judge(h, mask, lp, mem, float(np.diff(spoken(geom, len(raw)))[0]), self.w, stop).ranked(self.w)
         text, conf = ranked[0]
-        r = Result(text, conf, "none", ranked[:3], letters, fit, text.endswith(self.ENDINGS))
+        fit = self._fit(lp, text)
+        r = Result(text, conf, "none", ranked[:3], D.greedy(lp.numpy()), fit, text.endswith(self.ENDINGS), (raw, geom))
         halt = sum(p for t, p in ranked if self.cmd.is_stop(t))
         if halt >= 0.5 and max(self._fit(lp, t) for t in self.cmd.stop) >= self.w.fit:
             r.text, r.conf, r.action = text if self.cmd.is_stop(text) else self.cmd.stop[0], halt, "stop"

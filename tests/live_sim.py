@@ -44,6 +44,7 @@ tmp = Path(tempfile.mkdtemp())
 A.cv2.VideoCapture = Cap
 A.STATE = tmp / "s.json"; A.Store = lambda: Store(tmp); E.PERSONAL, E.MINE = tmp / "p", tmp / "m.json"
 cmds = E.Commands(); cmds.texts += [truth] * (truth not in cmds.known); cmds.known.add(truth); E.Commands = lambda *a: cmds
+E.Engine.ENDINGS += (truth[-1],)          # 시험 문장도 지시처럼 끝맺은 말로 본다
 b = ROOT / "tests" / "_bin"; log = tmp / "got.txt"
 fake = subprocess.Popen([str(b / "FakeSkydive.exe"), str(log)])
 import lipdive.skydive as S

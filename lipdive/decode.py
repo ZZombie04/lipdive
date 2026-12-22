@@ -223,3 +223,88 @@ def joint(speech: Speech, feat: torch.Tensor, lp: np.ndarray, width=8, wc=0.25, 
         if t:
             out[t] = max(out.get(t, NEG), float(v))
     return sorted(out.items(), key=lambda x: -x[1])
+
+
+class Walker:
+    """지시의 짜임(Grammar)을 따라가며 입모양에 맞는 문장을 찾는다.
+
+    해독기는 입모양이 흐릿하면 평소 버릇대로 말을 지어낸다. 그래서 아무것도 보여 주지 않았을 때의 점수를 함께 재서
+    그만큼 덜어 낸다. 크기를 늘 같게 두어 GPU 가 한 번만 준비하게 한다.
+    """
+
+    LONG = 56
+    ENOUGH = 8.0    # 다 찾은 문장이 남은 길보다 이만큼 앞서면 그만 찾는다.
+
+    def __init__(self, net, width: int = 48):
+        self.net, self.width = net, width
+        self.dec = net.decoder.attdecoder
+        self.layers = self.dec.decoder.layers
+        self.heads = self.layers[0].self_attn.num_heads
+        self.dev = next(self.dec.parameters()).device
+
+    @torch.inference_mode()
+    def begin(self, h: torch.Tensor, mask: torch.Tensor, blind: torch.Tensor):
+        """h: (1, T, D), mask: (1, T) 참이면 빈자리, blind: (D,) 아무것도 보여 주지 않을 때 넣는 특징"""
+        W, T, d, H_ = self.width, h.size(1), h.size(2), self.heads
+        two = torch.cat([h, blind.to(h)[None, None].expand(1, T, d)])
+        self.seen = (~mask).expand(2, -1)[:, None, None]
+        self.mem = []
+        for l in self.layers:
+            m = l.multihead_attn
+            k, v = F.linear(two, m.in_proj_weight[d:], m.in_proj_bias[d:]).view(2, T, 2, H_, -1).permute(2, 0, 3, 1, 4)
+            self.mem.append((k, v))
+        self.past = torch.zeros((len(self.layers), 2, 2 * W, H_, self.LONG, d // H_), device=self.dev, dtype=h.dtype)
+        self.ok = torch.ones(self.LONG, self.LONG, dtype=torch.bool, device=self.dev).tril()
+        self.at = 0
+
+    @torch.inference_mode()
+    def step(self, tokens: np.ndarray, parents: np.ndarray) -> np.ndarray:
+        """(2, W, 72): 입모양을 보고 잰 점수와 보지 않고 잰 점수. 작은 연산을 묶어 GPU 를 부르는 횟수를 줄였다."""
+        W, t, H_ = self.width, self.at, self.heads
+        ids = torch.from_numpy(np.stack([np.r_[tokens, tokens], np.r_[parents, parents + W]]).astype(np.int64)).to(self.dev)
+        if t:
+            self.past[..., :t, :] = self.past[..., :t, :].index_select(2, ids[1])
+        x = F.embedding(ids[0], self.net.embedder.weight.t()) + self.net.embedder.bias
+        d, ok = x.size(1), self.ok[t: t + 1]
+        for n, l in enumerate(self.layers):
+            a, c = l.self_attn, l.multihead_attn
+            qkv = F.linear(x, a.in_proj_weight, a.in_proj_bias).view(2 * W, 3, H_, -1)
+            own = self.past[n]
+            own[:, :, :, t] = qkv[:, 1:].transpose(0, 1)
+            y = F.scaled_dot_product_attention(qkv[:, 0, :, None], own[0], own[1], attn_mask=ok)
+            x = l.norm1(x + a.out_proj(y.flatten(1)))
+            q = F.linear(x, c.in_proj_weight[:d], c.in_proj_bias[:d]).view(2, W, H_, -1).transpose(1, 2)
+            y = F.scaled_dot_product_attention(q, *self.mem[n], attn_mask=self.seen)
+            x = l.norm2(x + c.out_proj(y.transpose(1, 2).reshape(2 * W, d)))
+            x = l.norm3(x + l.linear2(F.relu(l.linear1(x))))
+        self.at += 1
+        return F.log_softmax(self.dec.fc(x).float(), -1).view(2, W, -1).cpu().numpy()
+
+    @torch.inference_mode()
+    def search(self, h, mask, blind, grammar, habit: float = 0.6, loose: float = 3.0, longest: int = 50, stop=None) -> list[tuple[str, float, float, int]]:
+        """(문장, 보고 잰 점수, 보지 않고 잰 점수, 짜임을 벗어난 낱말 수) 목록. loose: 벗어난 낱말 하나에 빼는 점수"""
+        W = self.width
+        self.begin(h, mask, blind)
+        best = -np.inf
+        state, sa, sb, sc, hyp = [grammar.start], np.zeros(1), np.zeros(1), np.zeros(1), [()]
+        tok, par, done = np.full(W, H.SOS), np.zeros(W, int), []
+        for step in range(min(longest, self.LONG)):
+            al, bl = self.step(tok, par)
+            new = [(hyp[b], sa[b] + al[b, H.EOS], sb[b] + bl[b, H.EOS], int(sc[b])) for b, s in enumerate(state) if grammar.ends(s)]
+            done += new
+            best = max([best, *(a - habit * b - loose * c for _, a, b, c in new)])
+            kids = [grammar.follow(s) for s in state]
+            hs = np.repeat(np.arange(len(state)), [len(k[0]) for k in kids])
+            if not len(hs):
+                break
+            cs, ns = np.concatenate([k[0] for k in kids]), np.concatenate([k[1] for k in kids])
+            a, b = sa[hs] + al[hs, cs], sb[hs] + bl[hs, cs]
+            was, now = np.array([grammar.free(s) for s in state])[hs], np.array([grammar.free(s) for s in ns])
+            c = sc[hs] + (now & (~was | (cs == H.SPACE)))          # 길을 벗어날 때와 그 뒤의 낱말마다 하나씩
+            o = np.argsort(-(a - habit * b - loose * c))[:W]
+            hyp, state, sa, sb, sc = [hyp[hs[i]] + (int(cs[i]),) for i in o], ns[o].tolist(), a[o], b[o], c[o]
+            tok, par = np.full(W, H.EOS), np.zeros(W, int)
+            tok[:len(o)], par[:len(o)] = cs[o], hs[o]
+            if (stop and stop()) or best - (a[o[0]] - habit * b[o[0]] - loose * c[o[0]]) > self.ENOUGH:
+                break
+        return [(H.decode(x), float(p), float(q), k) for x, p, q, k in done]

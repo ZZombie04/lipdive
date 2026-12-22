@@ -47,7 +47,7 @@ out = ROOT / "docs"
 def one():
     w.grab().save(str(out / "practice.png")); w.go_page(1)
     w.listening = True; w.run_.go.setText("듣기 끝내기"); w.on_state(True, "")
-    for t, ms in (("크롬 열어 줘", 161), ("네이버에서 뉴스 찾아 줘", 50), ("아래로 내려 줘", 51)): w.run_.add_log(t, f"{ms}ms")
+    for t, ms in (("크롬 열어 줘", 334), ("네이버에서 뉴스 찾아 줘", 412), ("새 문서 눌러 줘", 351)): w.run_.add_log(t, f"{ms}ms")
     w.run_.ask(Result("메일 보내 줘", 0.9, "confirm", [("메일 보내 줘", .9), ("메일 보여 줘", .06), ("메일 열어 줘", .02)]))
     QTimer.singleShot(300, two)
 def two():

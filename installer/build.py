@@ -11,7 +11,8 @@ UV = ("https://github.com/astral-sh/uv/releases/download/0.13.1/uv-x86_64-pc-win
       "3b2661a463a5baea7f5076ea2b25ab71d77f36a6c0d809e5350651792f80a672")
 MODEL_SHA = "f41d742380af11b72f9cafe178cd59d0a9016c02f5a976145f5f7595d44326a5"
 MODEL_SIZE = 304202492
-FILES = ["lipdive/*.py", "assets/lipdive.ico", "assets/down.png", "bridge/LipDiveBridge.exe", "bridge/LipDiveBridge.cs", "commands.json",
+FILES = ["lipdive/*.py", "assets/lipdive.ico", "assets/down.png", "assets/check.png", "bridge/LipDiveBridge.exe", "bridge/LipDiveBridge.cs", "bridge/LipDiveScreen.exe", "bridge/LipDiveScreen.cs",
+         "commands.json", "words.json",
          "requirements.lock", "LICENSE", "NOTICE.md"]
 
 
@@ -27,6 +28,7 @@ def bridge(out=ROOT / "bridge" / "LipDiveBridge.exe", *extra):
     wpf = NET / "WPF"
     refs = [f"/r:{wpf / n}" for n in ("UIAutomationClient.dll", "UIAutomationTypes.dll", "WindowsBase.dll")]
     csc(out, ROOT / "bridge" / "LipDiveBridge.cs", "/target:winexe", *refs, "/r:System.Web.Extensions.dll", "/r:System.Core.dll", *extra)
+    csc(ROOT / "bridge" / "LipDiveScreen.exe", ROOT / "bridge" / "LipDiveScreen.cs", "/target:exe", *refs, "/r:System.Core.dll")
 
 
 def test_tools():

@@ -12,12 +12,12 @@ _W = np.array([1.6, 1.0, 1.0, 1.0, 0.5, 0.5, 0.8], np.float32)
 
 
 class Segmenter:
-    """push() 는 (사건, 장면들) 을 돌려준다. 사건: None | 'start' | 'speaking' | 'pause' | 'end' | 'drop'
+    """push() 는 (사건, 장면들) 을 돌려준다. 사건: None | 'start' | 'speaking' | 'pause' | 'again' | 'end' | 'drop'
 
-    pause 는 입이 잠깐 멈춘 때로, 해독을 미리 시작하라는 신호다.
+    pause 는 입이 잠깐 멈춘 때로, 해독을 미리 시작하라는 신호다. again 은 멈춘 줄 알았는데 말이 이어진 때다.
     """
 
-    def __init__(self, end_s=0.55, pause_s=0.22, pre=10, post=7, min_s=0.4, max_s=8.0, max_yaw=25.0):
+    def __init__(self, end_s=0.55, pause_s=0.16, pre=10, post=7, min_s=0.4, max_s=8.0, max_yaw=25.0):
         self.end_s, self.pause_s, self.pre, self.post = end_s, pause_s, pre, post
         self.min_s, self.max_s, self.max_yaw = min_s, max_s, max_yaw
         self.floor = 0.006      # 가만히 있을 때의 떨림(사람·조명마다 달라 계속 고쳐 잡는다)
@@ -31,7 +31,7 @@ class Segmenter:
         self.quiet: deque[float] = deque(maxlen=90)
         self.seg: list[LipFrame] | None = None
         self.last_move = 0.0
-        self.paused = False
+        self.paused = self.rest = False
         self.energy = 0.0
         self.lost = 0
 
@@ -67,7 +67,7 @@ class Segmenter:
                 self.floor = min(self.floor, 0.02)
             self.hot.append(e > hi)
             if sum(self.hot) >= 3:
-                self.seg, self.paused, self.last_move = list(self.ring), False, f.t
+                self.seg, self.paused, self.rest, self.last_move = list(self.ring), False, False, f.t
                 self.hot.clear()
                 return "start", self.seg
             return None, []
@@ -75,6 +75,9 @@ class Segmenter:
         self.seg.append(f)
         if e > lo:
             self.last_move, self.paused = f.t, False
+        if self.rest and e > hi:
+            self.rest = False
+            return "again", self.seg
         still = f.t - self.last_move
         if still >= self.end_s or f.t - self.seg[0].t >= self.max_s:
             seg, self.seg = self.seg, None
@@ -84,7 +87,7 @@ class Segmenter:
             moved = self.last_move - seg[min(self.pre, len(seg) - 1)].t
             return ("end", keep) if moved >= self.min_s - 0.15 else ("drop", [])
         if still >= self.pause_s and not self.paused:
-            self.paused = True
+            self.paused = self.rest = True
             return "pause", [x for x in self.seg if x.t <= self.last_move + self.post / 30]
         return "speaking", self.seg
 
