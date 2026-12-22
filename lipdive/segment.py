@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import deque
 
+import cv2
 import numpy as np
 
 from .face import GEOM, LipFrame
@@ -26,6 +27,7 @@ class Segmenter:
     def reset(self):
         self.ring: deque[LipFrame] = deque(maxlen=self.pre)
         self.g = None
+        self._times = deque(maxlen=4)
         self.hist: deque[np.ndarray] = deque(maxlen=4)
         self.hot: deque[bool] = deque(maxlen=5)
         self.quiet: deque[float] = deque(maxlen=90)
@@ -45,15 +47,18 @@ class Segmenter:
         return float(np.linalg.norm(self.hist[-1] - self.hist[0])) * min(0.1 / dt, 2.0)
 
     def push(self, f: LipFrame):
+        if self._times and f.t - self._times[-1] > 0.35:
+            active = self.seg is not None
+            self.reset()
+            if active:
+                return "drop", []
         if not f.found or abs(f.yaw) > self.max_yaw:
             self.lost += 1
             if self.seg is not None and self.lost > 8:   # 얼굴을 돌리면 하던 말은 버린다.
-                self.seg = None
-                self.ring.clear()
+                self.reset()
                 return "drop", []
             return None, []
         self.lost = 0
-        self._times = getattr(self, "_times", deque(maxlen=4))
         self._times.append(f.t)
         self._t3 = self._times[0]
         e = self.energy = self._motion(f)
@@ -92,6 +97,19 @@ class Segmenter:
         return "speaking", self.seg
 
 
+def quality(frames: list[LipFrame]) -> str:
+    """재촬영으로 해결할 수 있는 문제만 차단한다. 약한 입 움직임 자체는 거르지 않는다."""
+    if len(frames) < 6:
+        return "입모양을 조금 더 길게 보여 주세요"
+    if np.median([f.face_px for f in frames]) < 60:
+        return "카메라에 조금 더 가까이 와 주세요"
+    if np.median([f.light for f in frames]) < 35:
+        return "얼굴 앞쪽을 더 밝혀 주세요"
+    if np.max(np.diff([f.t for f in frames])) > 0.2:
+        return "영상이 끊겼어요. 한 번 더 말해 주세요"
+    return ""
+
+
 def resample(frames: list[LipFrame], fps: float = 30.0) -> tuple[np.ndarray, np.ndarray]:
     """어두우면 웹캠 속도가 떨어진다. 시각을 기준으로 초당 30장에 맞춘다."""
     t = np.array([f.t for f in frames])
@@ -105,7 +123,7 @@ def resample(frames: list[LipFrame], fps: float = 30.0) -> tuple[np.ndarray, np.
             k = a - 1 if b < 0.5 else a
             crops.append(frames[k].crop)
         else:
-            crops.append((frames[a - 1].crop * (1 - b) + frames[a].crop * b).astype(np.uint8))
+            crops.append(cv2.addWeighted(frames[a - 1].crop, 1 - b, frames[a].crop, b, 0))
         geoms.append(frames[a - 1].geom * (1 - b) + frames[a].geom * b)
     return np.stack(crops), np.stack(geoms).astype(np.float32)
 
@@ -134,6 +152,7 @@ class HeadGesture:
 
     def push(self, f: LipFrame) -> str | None:
         if not f.found:
+            self.reset()
             return None
         self.h.append((f.t, f.pitch, f.yaw))
         while self.h and f.t - self.h[0][0] > self.window:

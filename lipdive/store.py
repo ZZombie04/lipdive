@@ -58,6 +58,11 @@ class Clip:
     text: str
     take: int
 
+    def geometry(self) -> np.ndarray:
+        """실행할 때는 영상 전체를 JPEG에서 풀 필요가 없다."""
+        with np.load(self.path, allow_pickle=False) as z:
+            return z["geom"]
+
     def load(self) -> tuple[np.ndarray, np.ndarray]:
         with np.load(self.path, allow_pickle=False) as z:
             buf, off, geom = z["buf"], z["off"], z["geom"]

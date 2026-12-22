@@ -60,8 +60,15 @@ class Commands:
                 for n, v in zip(names, combo):
                     s = s.replace("{" + n + "}", v)
                 texts.append(self._josa(s))
-        self.texts = list(dict.fromkeys(H.clean(t) for t in texts))
+        if d.get("include_practice_commands"):
+            texts.extend(t for t in d["practice"] if t.endswith("줘"))
+        self.texts = list(dict.fromkeys(H.clean(t) for t in texts if H.clean(t)))
         self.known = set(self.texts)
+        self.safe = set(d.get("auto_allow", ())) & self.known
+        shapes: dict[str, list[str]] = {}
+        for t in self.texts:
+            shapes.setdefault(H.visemes(t), []).append(t)
+        self.ambiguous = {t for group in shapes.values() if len(group) > 1 for t in group}
 
     @staticmethod
     def _josa(s: str) -> str:
@@ -76,6 +83,11 @@ class Commands:
     def risky(self, text: str) -> bool:
         s = text.replace(" ", "")
         return any(w.replace(" ", "") in s for w in self.confirm)
+
+    def can_send(self, text: str, options) -> bool:
+        if text not in self.safe or text in self.ambiguous or self.risky(text):
+            return False
+        return all(p < 0.05 or (not self.risky(t) and H.distance(text, t) > 0.12) for t, p in options[1:])
 
     def is_stop(self, text: str) -> bool:
         return text in self.stop
@@ -95,6 +107,7 @@ class Result:
     fit: float = -9.0         # 입모양 자체와 맞는 정도(자모 하나당). 0 에 가까울수록 잘 맞는다.
     whole: bool = False       # 말이 끝맺어졌는지. 끝맺은 지시는 기다리지 않고 보낸다.
     take: tuple | None = None # 이 말을 읽은 토막과 입 둘레 값
+    session: int = 0
 
 
 @dataclass
@@ -162,7 +175,7 @@ class Parts:
 
 SEEK = (0.9, 8.0)   # 후보를 모을 때의 habit 과 loose. 마지막 채점보다 너그럽게 잡아 정답을 놓치지 않는다.
 NEAR = 48           # 등록된 지시 가운데 자세히 볼 수
-VERSION = 3     # 학습과 채점 방식이 바뀌면 올린다. 예전 방식으로 익힌 값은 쓰지 않는다.
+VERSION = 4     # 3의 어댑터는 호환되지만 자동 전송 기준은 다시 측정해야 한다.
 
 
 class Eyes:
@@ -171,6 +184,7 @@ class Eyes:
     def __init__(self, engine: "Engine", net, blind: torch.Tensor | None = None):
         self.net, self.engine = net, engine
         self.walker = D.Walker(net, 32 if engine.dev.type != "cpu" else 16)
+        self.scorer = D.Speech(net, share=True) if engine.dev.type == "cpu" else None
         self.blind = self.blank() if blind is None else blind.float().cpu()
         self.reset()
 
@@ -189,6 +203,11 @@ class Eyes:
     def attend(self, h: torch.Tensor, mask: torch.Tensor, pick=None) -> np.ndarray:
         """등록된 지시의 흐름 점수. h: (1, n, D), pick: 볼 지시의 번호(NEAR 개). 없으면 모두"""
         e = self.engine
+        if self.scorer:
+            # 영상 특징의 키와 값을 문장마다 다시 계산하지 않는다.
+            texts = e.pool if pick is None else [e.pool[i] for i in pick]
+            feat = h[:, ~mask[0]]
+            return np.concatenate([self.scorer.score(feat, texts[i:i+48]) for i in range(0, len(texts), 48)])
         out, all_ = [], e.pool_batches
         if pick is not None:
             ix = torch.as_tensor(np.resize(pick, NEAR), device=self.engine.dev)
@@ -199,23 +218,26 @@ class Eyes:
             out.append(lp.gather(2, tgt[..., None])[..., 0].masked_fill(tgt == 0, 0).sum(1).float().cpu().numpy())
         return np.concatenate(out)[: len(e.pool) if pick is None else len(pick)]
 
-    def judge(self, h, mask, lp: torch.Tensor, mem: dict[str, float], frames: float, w: Weights, stop=None) -> Parts:
+    def judge(self, h, mask, lp: torch.Tensor, mem: dict[str, float], frames: float, w: Weights, stop=None, quick=False) -> Parts:
         """h: (1, n, D) 특징, mask: 빈자리, lp: (T, 72) 자모 로그 확률, mem: 연습 녹화와 닮은 정도, frames: 말한 길이"""
         e = self.engine
-        alike = np.array(D.ctc_scores(lp, e.pool)) + 0.35 * e.pool_size + 4 * np.array([mem.get(t, 0.0) for t in e.pool])
+        pool_ctc = D.ctc_scores(lp, e.pool)
+        alike = pool_ctc + 0.35 * e.pool_size + 4 * np.array([mem.get(t, 0.0) for t in e.pool])
         near = np.sort(np.argsort(-alike)[:NEAR])                                 # 자모와 연습 녹화로 보아 가까운 지시만 자세히 본다.
         texts, att, blind = [e.pool[i] for i in near], self.attend(h, mask, near), self.pool_blind[near]
+        ctc = pool_ctc[near]
         known = [1.0] * len(texts)
         loose = [0.0] * len(texts)
         have = set(texts)
         most = 2.9 * ((frames / 0.72 - w.beat0) / max(1.0, w.beat1) + 1)          # 이 길이에 담을 수 있는 자모 수
-        got = {t: (a, b, k) for t, a, b, k in self.walker.search(h, mask, self.blind, e.grammar, SEEK[0], SEEK[1], int(np.clip(most, 14, 52)), stop) if t not in have}
+        got = {} if quick else {t: (a, b, k) for t, a, b, k in self.walker.search(h, mask, self.blind, e.grammar, SEEK[0], SEEK[1], int(np.clip(most, 14, 52)), stop) if t not in have}
         near = sorted(got, key=lambda t: -(got[t][0] - SEEK[0] * got[t][1] - SEEK[1] * got[t][2]))[:120]
         if near:
+            ctc = np.r_[ctc, D.ctc_scores(lp, near)]
             a, b, k = zip(*(got[t] for t in near))
             texts, att, blind = texts + near, np.r_[att, a], np.r_[blind, b]
             known, loose = known + [float(t in e.cmd.known) for t in near], loose + [float(x) for x in k]
-        return Parts(texts, np.maximum(D.ctc_scores(lp, texts), -400.0), att, blind, np.array(known), np.array(loose),
+        return Parts(texts, np.maximum(ctc, -400.0), att, blind, np.array(known), np.array(loose),
                      np.array([mem.get(t, 0.0) for t in texts]), frames, [e.grammar.plain(t) for t in texts],
                      np.array([float(e.grammar.on_screen(t)) for t in texts]), e.natural.score(texts))
 
@@ -242,11 +264,13 @@ class Engine:
         """내 입모양에 맞춘 모델이 있으면 그것을 쓴다."""
         f, a = self.personal / "weights.json", self.personal / "adapter.pt"
         d = json.loads(f.read_text("utf-8")) if f.exists() else {}
-        mine = d.get("version") == VERSION and a.exists()
+        mine = d.get("version") in (3, VERSION) and a.exists()
         if mine:
             for k, v in d.items():
                 if hasattr(self.w, k):
                     setattr(self.w, k, v)
+            if d.get("version") != VERSION or d.get("commands") != self.cmd.texts:
+                self.w.auto = 1.01
             from .adapt import apply_adapter
             state = torch.load(a, map_location="cpu", weights_only=True)
             with self.lock:
@@ -254,7 +278,7 @@ class Engine:
                 self.eyes = Eyes(self, apply_adapter(vsr.load(BASE, self.dev), state), state["blind"])
             self.trained = True
         if self.store:
-            self.remember([(c.text, c.load()[1]) for c in self.store.all()])
+            self.remember([(c.text, c.geometry()) for c in self.store.all()])
         return mine
 
     def remember(self, items: list[tuple[str, np.ndarray]]):
@@ -279,6 +303,7 @@ class Engine:
 
     def set_commands(self, commands: Commands):
         with self.lock:
+            self.w.auto = 1.01
             self.cmd = commands
             self._prepare_pool()
             self.eyes.reset()
@@ -290,6 +315,8 @@ class Engine:
         x = vsr.normalize(recrop(speak(raw, geom), self.w.scale))
         T = x.size(1)
         n = max(64, math.ceil(T / 32) * 32)   # 길이 종류를 줄여 GPU 준비 시간을 아낀다.
+        if self.dev.type == "cpu":
+            n = T
         x = F.pad(x, (0, 0, 0, 0, 0, n - T))[None]
         mask = (torch.arange(n)[None] >= T).to(self.dev)
         h = self.eyes.net.encode(x.to(self.dev), mask)
@@ -297,7 +324,7 @@ class Engine:
 
     def warmup(self, lengths=(64, 96, 128, LONGEST)):
         """가장 긴 한마디(8초)까지 모든 길이를 미리 한 번씩 돌려 둔다. 처음 쓰는 길이는 GPU 준비에 몇 초가 걸린다."""
-        for n in lengths:
+        for n in (lengths[:1] if self.dev.type == "cpu" else lengths):
             self.final(np.random.randint(0, 255, (int(n / 0.95) + 8, 144, 144, 3), np.uint8))
 
     # ── 최종 판단 ──
@@ -308,22 +335,22 @@ class Engine:
 
     ENDINGS = ("줘", "주세요", "해", "춰", "만")
 
-    def final(self, raw: np.ndarray, geom: np.ndarray | None = None, stop=None, names=()) -> Result:
+    def final(self, raw: np.ndarray, geom: np.ndarray | None = None, stop=None, names=(), quick=False) -> Result:
         """names: 지금 화면에 보이는 단추와 메뉴 이름"""
         with self.lock:
             self.grammar.show(names)
             h, mask, lp = self._encode(raw, geom)
             mem = self.memory.match(geom) if self.memory is not None and geom is not None else {}
-            ranked = self.eyes.judge(h, mask, lp, mem, float(np.diff(spoken(geom, len(raw)))[0]), self.w, stop).ranked(self.w)
+            ranked = self.eyes.judge(h, mask, lp, mem, float(np.diff(spoken(geom, len(raw)))[0]), self.w, stop, quick).ranked(self.w)
         text, conf = ranked[0]
         fit = self._fit(lp, text)
         r = Result(text, conf, "none", ranked[:3], D.greedy(lp.numpy()), fit, text.endswith(self.ENDINGS), (raw, geom))
         halt = sum(p for t, p in ranked if self.cmd.is_stop(t))
-        if halt >= 0.5 and max(self._fit(lp, t) for t in self.cmd.stop) >= self.w.fit:
+        if not quick and halt >= 0.5 and max(self._fit(lp, t) for t in self.cmd.stop) >= self.w.fit:
             r.text, r.conf, r.action = text if self.cmd.is_stop(text) else self.cmd.stop[0], halt, "stop"
         elif conf < self.w.ask:
             r.action = "none"
-        elif conf >= self.w.auto and fit >= self.w.fit and not self.cmd.risky(text):
+        elif not quick and conf >= self.w.auto and fit >= self.w.fit and self.cmd.can_send(text, r.options):
             r.action = "send"
         else:
             r.action = "confirm"

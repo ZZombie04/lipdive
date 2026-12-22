@@ -74,3 +74,69 @@ def test_confirmed_words_become_practice(win):
     assert [c.text for c in win.store.all()] == ["메일 열어 줘"] and A.settings()["keep"] is True
     r.ask(ask); [r.nod("no") for _ in range(3)]
     assert len(win.store.all()) == 1
+
+
+def test_quiz_does_not_save_or_send(win):
+    from types import SimpleNamespace
+    from lipdive.grammar import Grammar
+    from lipdive.face import LipFrame
+    p = win.practice
+    win.brain.warm = True
+    win.brain.engine = SimpleNamespace(grammar=Grammar())
+    p.course.setCurrentIndex(3)
+    p.toggle()
+    for i in range(10):
+        p.hold = 0
+        p.segment([LipFrame(t/30, True, face_px=100, light=95) for t in range(24)])
+        assert p.waiting
+        p.tested(Result(options=[(p.text, .9)], session=win.brain.session), .1)
+    assert not p.on and p.ranks == [1]*10 and not win.store.all() and not win.sent
+
+
+def test_dismiss_stop_and_session_expiry(win):
+    from dataclasses import replace
+    r = win.run_
+    win.brain.warm = True
+    win.toggle_listen()
+    session = win.brain.session
+    win.on_result(replace(ASK, action="send", session=session), .2)
+    assert r.pending and not win.sent
+    r.gestures.setChecked(False)
+    r.nod("yes")
+    assert not win.sent
+    r.dismiss.click()
+    assert not r.ask_timer.isActive() and r.pending is None
+    win.stop_all()
+    win.on_result(replace(ASK, session=session), .1)
+    assert not win.sent and r.pending is None
+    r.ask(Result(options=[("그만", 1)]))
+    r.opts[0].click()
+    assert not win.sent and r.pending is None
+
+
+def test_risky_alternative_needs_confirmation(win):
+    r = win.run_
+    r.ask(Result(options=[("메일 열어 줘", .6), ("메일 보내 줘", .3)]))
+    r.opts[1].click()
+    assert not win.sent and r.live.text() == "메일 보내 줘"
+    r.opts[0].click()
+    assert win.sent == ["메일 보내 줘"]
+
+
+def test_review_requires_opt_in_and_ignores_late_result(win, monkeypatch):
+    from dataclasses import replace
+    from lipdive import astra
+    r = win.run_
+    r.ask(replace(ASK, take=(np.zeros((20, 144, 144, 3), np.uint8), None)))
+    monkeypatch.setenv("OPENAI_API_KEY", "test")
+    monkeypatch.setattr(A.QMessageBox, "question", lambda *_: A.QMessageBox.No)
+    monkeypatch.setattr(astra, "review", lambda *_: pytest.fail("unexpected API call"))
+    r.review()
+    assert not r.reviewing and r.pending
+    r.on_review(r.request, 2, "추천")
+    assert r.at == 2 and not win.sent
+    req = r.request
+    r.clear()
+    r.ask(ASK)
+    r.on_review(req, 1, "늦은 답")
+    assert r.at == 0 and not win.sent

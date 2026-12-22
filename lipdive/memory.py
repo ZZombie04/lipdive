@@ -25,7 +25,14 @@ def trim(geom: np.ndarray) -> np.ndarray:
 def distances(q: np.ndarray, bank: np.ndarray, size: np.ndarray, slope: float = 0.3) -> np.ndarray:
     """q: (n, D), bank: (K, M, D), size: 각 길이. 시간축을 맞춘 거리 K 개를 한꺼번에 구한다."""
     n, (K, M) = len(q), bank.shape[:2]
-    cost = np.sqrt(np.maximum(((q[None, :, None] - bank[:, None]) ** 2).sum(-1), 0))   # (K, n, M)
+    # 긴 녹화가 쌓여도 (K, n, M, D) 크기의 차이 배열을 만들지 않는다.
+    if K > 128:
+        return np.concatenate([distances(q, bank[i:i+128], size[i:i+128], slope) for i in range(0, K, 128)])
+    cost = q @ bank.transpose(0, 2, 1)
+    cost *= -2
+    cost += (q * q).sum(-1)[None, :, None]
+    cost += (bank * bank).sum(-1)[:, None, :]
+    np.sqrt(np.maximum(cost, 0, out=cost), out=cost)
     d = np.full((K, n + 1, M + 1), 1e9)
     d[:, 0, 0] = 0
     for s in range(2, n + M + 1):               # 대각선 하나를 한 번에
@@ -45,7 +52,7 @@ class Memory:
         self.texts = [t for t, _ in items]
         f = [self._feat(x) for x in g]
         self.size = np.array([len(x) for x in f])
-        self.bank = np.zeros((len(f), self.size.max(), f[0].shape[1]))
+        self.bank = np.zeros((len(f), self.size.max(), f[0].shape[1]), dtype=np.float32)
         for k, x in enumerate(f):
             self.bank[k, : len(x)] = x
 

@@ -55,6 +55,10 @@ out = []
 def begin():
     if not win.brain.warm or not win.sender.sky.connected: return QTimer.singleShot(200, begin)
     win.brain.engine.w.auto, win.brain.engine.w.fit = 0.5, -99.0
+    # 시험용 입력창에서만 동의 동작을 대신한다.
+    cmds.safe.add(truth)
+    win.run_.auto.setEnabled(True)
+    win.run_.auto.setChecked(True)
     win.toggle_listen(); marks["go"] = time.perf_counter(); QTimer.singleShot(int((len(SAY) / 30 + 3) * 1000), finish)
 win.brain.result.connect(lambda r, s: (marks.setdefault("result", time.perf_counter()), out.append(("결과", r.action, r.text, round(r.conf, 2), round(r.fit, 2), "해독 %.0fms" % (s * 1000)))))
 win.sender.done.connect(lambda t, r, s: (marks.setdefault("sent", time.perf_counter()), out.append(("전송", r, "%.0fms" % (s * 1000)))))

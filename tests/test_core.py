@@ -197,6 +197,7 @@ def test_memory():
     assert max(v, key=v.get) == "문장3" and v["문장3"] > 2          # 말이 느려져도 알아본다
     assert m.match(items[3][1], skip=3).get("문장3") is None
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows UI Automation")
 def test_bridge(tmp_path):
     from lipdive.skydive import Skydive
     b = ROOT / "tests" / "_bin"; log = tmp_path / "got.txt"
@@ -217,6 +218,7 @@ def test_bridge(tmp_path):
     finally:
         sky.close(); app.kill()
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows UI Automation")
 def test_screen_names(tmp_path):
     """앞 창의 단추 이름을 읽고, 소리 내어 부를 수 있는 이름만 남긴다."""
     from lipdive.screen import Screen, tidy
@@ -256,7 +258,8 @@ def test_no_double_send():
         seen.append(len(clip))
         return Result("크롬 열어 줘", 0.99, "send", whole=True)
     b = A.Brain.__new__(A.Brain); A.QObject.__init__(b)
-    b.store, b.warm, b.q, b.guess, b.sent_to, b.token, b.screen = None, True, A.queue.Queue(), None, 0.0, 0, None
+    b.store, b.warm, b.q, b.guess, b.sent_to, b.screen = None, True, A.queue.Queue(), None, 0.0, None
+    b.early = True
     b.engine = N(final=final, partial=lambda c: "")
     b.result.connect(lambda r, s: got.append(r.text), A.Qt.DirectConnection)
     class End(BaseException): pass

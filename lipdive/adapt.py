@@ -242,7 +242,7 @@ def _examine(eyes, w, seen, geoms, spans, texts, idx, memory, taught) -> list[di
     g, rows = eyes.engine.grammar, []
     for i, (h, m, lp) in zip(idx, seen):
         mem = memory.match(geoms[i]) if memory else {}
-        rows.append({"text": g.plain(texts[i]), "parts": eyes.judge(h, m, lp, mem, spans[i], w), "command": g.accepts(texts[i]) > 0,
+        rows.append({"target": texts[i], "text": g.plain(texts[i]), "parts": eyes.judge(h, m, lp, mem, spans[i], w), "command": g.accepts(texts[i]) > 0,
                      "practiced": texts[i] in taught, "fit": eyes.engine._fit(lp, texts[i])})
     return rows
 
@@ -260,6 +260,18 @@ def _measure(rows, w) -> dict:
         return {"n": len(r), "top1": float((r == 1).mean()), "top3": float((r <= 3).mean()), "mrr": float((1 / r).mean())}
     c = [q for q in rows if q["command"]]
     return {"command": one(c), "practiced": one([q for q in c if q["practiced"]]), "unseen": one([q for q in c if not q["practiced"]])}
+
+
+def review(rows, w, limit=12):
+    """한 번이라도 틀린 지시를 고른다. 세 후보 안에도 없던 문장을 먼저 연습한다."""
+    errors = {}
+    for q in rows:
+        if q["command"]:
+            rank = _place(q, w)
+            if rank > 1:
+                t = q["target"]
+                errors[t] = errors.get(t, 0) + min(rank - 1, 3)
+    return sorted(errors, key=lambda t: (-errors[t], t))[:limit]
 
 
 def tune(rows, w) -> dict:
@@ -280,7 +292,7 @@ def tune(rows, w) -> dict:
     done = []
     for q in rows:
         name, _, p = q["parts"].order(best)[0]
-        done.append((p, name == q["text"]))
+        done.append((p, q["command"] and name == q["text"]))
     for th in np.arange(0.5, 1.0, 0.02):
         hit = [ok for p, ok in done if p >= th]
         if len(hit) >= 20 and np.mean(hit) >= 0.95:      # 스무 번 넘게 재서 95% 이상 맞을 때만 켠다.
@@ -302,6 +314,10 @@ def train(items, net, out: Path, judge, steps=120, lr=3e-4, frames=768, k=4, see
     if len(items) < 16:
         raise ValueError("연습 녹화가 부족합니다")
     texts, geoms, spans = [H.clean(t) for t, _, _ in items], [g for _, _, g in items], [float(np.diff(spoken(g, len(c)))[0]) for _, c, g in items]
+    if len(set(texts)) < k:
+        raise ValueError(f"서로 다른 문장을 {k}개 이상 연습해 주세요")
+    judge.grammar.show(())   # 직전에 보던 창의 이름이 시험에 끼어들지 않도록 한다.
+    torch.manual_seed(seed)
     net.eval()
     clips = [speak(c, g) for _, c, g in items]
     # GPU 는 처음 보는 크기마다 준비에 10초 넘게 쓴다. 그래서 길이·묶음·글자 수를 처음부터 끝까지 하나로 고정한다.
@@ -317,6 +333,7 @@ def train(items, net, out: Path, judge, steps=120, lr=3e-4, frames=768, k=4, see
     for v in range(variants):
         more.append(_front(net, [_augment(c, scale, rng) for c in clips], dev, lambda f, v=v: progress(0.04 + 0.12 * (v + f) / variants, "영상 읽는 중"), T=T))
 
+    baseline = Eyes(judge, net)
     params = wrap(net)
     init = snapshot(params)
     slope, start = np.polyfit([len(t.replace(" ", "")) for t in texts], spans, 1)      # 이 사람이 말하는 길이
@@ -343,21 +360,22 @@ def train(items, net, out: Path, judge, steps=120, lr=3e-4, frames=768, k=4, see
                 p.copy_(init[n].to(p))
         mine = [plain[i] for i in te]
         seen = _look(net, mine, dev, T)
-        first += _examine(Eyes(judge, net, _blind(seen)), base, seen, geoms, spans, texts, te, None, {texts[i] for i in tr})
+        first += _examine(baseline, base, seen, geoms, spans, texts, te, None, {texts[i] for i in tr})
         learn(tr, seed + j, name)
         blind = _blind(_look(net, [plain[i] for i in tr], dev, T))
         rows += _examine(Eyes(judge, net, blind), base, _look(net, mine, dev, T), geoms, spans, texts, te, Memory([(texts[i], geoms[i]) for i in tr]), {texts[i] for i in tr})
         at[0] += 40
     w = tune(rows, base)
-    before, after = _measure(first, base), _measure(rows, replace(base, memory=w["memory"], temp=w["temp"]))
-    good = bool(not after["command"] or after["command"]["mrr"] >= before["command"]["mrr"])
-    rep = {"version": VERSION, "clips": len(items), "scale": scale, "before": before, "after": after, "adopted": good, **{x: w[x] for x in ("auto", "coverage")}}
+    calibrated = replace(base, memory=w["memory"], temp=w["temp"])
+    before, after = _measure(first, base), _measure(rows, calibrated)
+    good = bool(after["command"] and after["command"]["mrr"] >= before["command"]["mrr"])
+    rep = {"version": VERSION, "clips": len(items), "scale": scale, "before": before, "after": after, "adopted": good, "review": review(rows, calibrated), **{x: w[x] for x in ("auto", "coverage")}}
     out = Path(out)
     out.mkdir(parents=True, exist_ok=True)
     if good:
         learn(range(len(items)), seed, "모두 모아 익히는 중")
         torch.save({**snapshot(params), "blind": _blind(_look(net, plain, dev, T))}, out / "adapter.pt")
-        (out / "weights.json").write_text(json.dumps({"version": VERSION, "scale": scale, **beat, **{x: w[x] for x in ("memory", "temp", "auto", "fit")}}), "utf-8")
+        (out / "weights.json").write_text(json.dumps({"version": VERSION, "commands": judge.cmd.texts, "scale": scale, **beat, **{x: w[x] for x in ("memory", "temp", "auto", "fit")}}), "utf-8")
         (out / "report.json").write_text(json.dumps(rep, ensure_ascii=False, indent=1), "utf-8")
     progress(1.0, "끝")
     return rep

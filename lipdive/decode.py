@@ -90,32 +90,20 @@ def ctc_scores(logp: torch.Tensor, texts: list[str]) -> np.ndarray:
         return np.zeros(0)
     logp = logp.detach().float().cpu()
     seqs = [H.encode(t) for t in texts]
-    n = max(map(len, seqs))
-    B, T = len(seqs), logp.size(0)
-    lab = torch.full((B, 2 * n + 1), BLANK)
-    for b, s in enumerate(seqs):
-        lab[b, 1:2 * len(s):2] = torch.tensor(s)
-    skip = torch.zeros(B, 2 * n + 1, dtype=torch.bool)
-    skip[:, 3::2] = lab[:, 3::2] != lab[:, 1:-2:2]
-    a = torch.full((B, 2 * n + 1), NEG)
-    a[:, 0], a[:, 1] = logp[0, BLANK], logp[0, lab[:, 1]]
-    lo = torch.full((B, 1), NEG)
-    for t in range(1, T):
-        s1 = torch.cat([lo, a[:, :-1]], 1)
-        s2 = torch.cat([lo, lo, a[:, :-2]], 1).masked_fill(~skip, NEG)
-        a = torch.logsumexp(torch.stack([a, s1, s2]), 0) + logp[t][lab]
-    end = torch.tensor([2 * len(s) for s in seqs])
-    r = torch.arange(B)
-    return torch.logaddexp(a[r, end], a[r, (end - 1).clamp(min=0)]).numpy()
+    labels = torch.tensor([token for seq in seqs for token in seq], dtype=torch.long)
+    # expand로 같은 영상을 공유한다. 프레임 루프와 정렬은 PyTorch의 CPU 커널에 맡긴다.
+    scores = -F.ctc_loss(logp[:, None].expand(-1, len(seqs), -1), labels,
+                         [len(logp)] * len(seqs), list(map(len, seqs)), blank=BLANK, reduction="none")
+    return scores.clamp_min(NEG).numpy()
 
 
 class Speech:
     """주의집중 해독기. 말의 흐름을 안다. 한 자모씩 이어 갈 때 앞 계산을 다시 쓰므로 CPU 로도 빠르다."""
 
-    def __init__(self, net):
+    def __init__(self, net, *, share=False):
         import copy
-        self.emb = copy.deepcopy(net.embedder).cpu().eval()
-        self.dec = copy.deepcopy(net.decoder.attdecoder).cpu().eval()
+        self.emb = net.embedder if share else copy.deepcopy(net.embedder).cpu().eval()
+        self.dec = net.decoder.attdecoder if share else copy.deepcopy(net.decoder.attdecoder).cpu().eval()
         self.layers = self.dec.decoder.layers
         self.h = self.layers[0].self_attn.num_heads
 
