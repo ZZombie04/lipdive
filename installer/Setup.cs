@@ -18,6 +18,12 @@ using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
+[assembly: AssemblyTitle("LipDive 설치")]
+[assembly: AssemblyProduct("LipDive")]
+[assembly: AssemblyVersion("@VERSION@.0")]
+[assembly: AssemblyFileVersion("@VERSION@.0")]
+[assembly: AssemblyInformationalVersion("@VERSION@")]
+
 static class Cfg
 {
     public const string Version = "@VERSION@";
@@ -278,20 +284,20 @@ class SetupForm : Form
         this.dir = dir;
         AutoScaleMode = AutoScaleMode.None;
         using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) k = g.DpiX / 96f;   // 화면 배율
-        Text = "LipDive 설치"; ClientSize = new Size(S(520), S(330)); BackColor = Color.White; ForeColor = Color.FromArgb(17, 17, 19);
+        Text = "LipDive " + Cfg.Version + " 설치"; ClientSize = new Size(S(520), S(330)); BackColor = Color.White; ForeColor = Color.FromArgb(20, 38, 65);
         FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; StartPosition = FormStartPosition.CenterScreen;
         Font = new Font("맑은 고딕", 10f);
         try { Icon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location); } catch { }
-        title.Text = "LipDive"; title.Font = new Font("맑은 고딕", 24f, FontStyle.Bold); Put(title, 34, 30, 450, 52);
-        body.Text = "소리 없이, 입모양으로 스카이다이브에 지시합니다.\n\n구성 요소와 한국어 입모양 모델(290MB, 서강대 OLKAVS 연구팀 배포)을\n인터넷에서 받습니다. 컴퓨터에 따라 2~8GB를 씁니다.";
+        title.Text = "LipDive  " + Cfg.Version; title.Font = new Font("맑은 고딕", 24f, FontStyle.Bold); Put(title, 34, 30, 450, 52);
+        body.Text = "웹캠으로 한국어 입모양을 읽습니다. 마이크는 쓰지 않습니다.\n\n설치 중에 한국어 모델(290MB)과 프로그램을 내려받습니다.\n인터넷 연결과 여유 공간 8GB가 필요합니다.";
         Put(body, 36, 90, 460, 92);
-        src.Text = "모델 배포처"; Put(src, 36, 184, 200, 22); src.LinkColor = Color.FromArgb(10, 102, 255);
+        src.Text = "한국어 모델 출처 · 서강대 OLKAVS"; Put(src, 36, 184, 350, 26); src.LinkColor = Color.FromArgb(24, 90, 206);
         src.LinkClicked += delegate { Process.Start(Cfg.ModelPage); };
         Put(bar, 36, 226, 448, 6); bar.BackColor = Color.FromArgb(227, 227, 230); bar.Visible = false;
-        Put(fill, 0, 0, 0, 6); fill.BackColor = Color.FromArgb(10, 102, 255); bar.Controls.Add(fill);
-        Put(state, 36, 242, 448, 24); state.ForeColor = Color.FromArgb(110, 110, 115);
+        Put(fill, 0, 0, 0, 6); fill.BackColor = Color.FromArgb(24, 90, 206); bar.Controls.Add(fill);
+        Put(state, 36, 242, 448, 24); state.ForeColor = Color.FromArgb(70, 89, 119);
         go.Text = "설치"; Put(go, 364, 274, 120, 38); go.FlatStyle = FlatStyle.Flat; go.FlatAppearance.BorderSize = 0;
-        go.BackColor = Color.FromArgb(17, 17, 19); go.ForeColor = Color.White; go.Click += delegate { Begin(); };
+        go.BackColor = Color.FromArgb(24, 90, 206); go.ForeColor = Color.White; go.Click += delegate { Begin(); };
         Controls.AddRange(new Control[] { title, body, src, bar, state, go });
         AcceptButton = go;
         FormClosing += delegate(object s, FormClosingEventArgs e)
@@ -324,7 +330,7 @@ class SetupForm : Form
                         Button run = new Button(); run.Text = "실행"; run.Bounds = go.Bounds; run.FlatStyle = FlatStyle.Flat; run.FlatAppearance.BorderSize = 0;
                         run.BackColor = go.BackColor; run.ForeColor = go.ForeColor;
                         run.Click += delegate { it.Launch(); Close(); };
-                        Controls.Remove(go); Controls.Add(run); run.Focus();
+                        Controls.Remove(go); Controls.Add(run); AcceptButton = run; run.Focus();
                     }
                     else { go.Text = "다시 시도"; state.Text = "설치하지 못했습니다"; MessageBox.Show(this, bad.Message, "LipDive"); }
                 });

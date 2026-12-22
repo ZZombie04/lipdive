@@ -140,3 +140,45 @@ def test_review_requires_opt_in_and_ignores_late_result(win, monkeypatch):
     r.ask(ASK)
     r.on_review(req, 1, "늦은 답")
     assert r.at == 0 and not win.sent
+
+
+def test_deferred_candidate_needs_manual_reveal(win):
+    from dataclasses import replace
+    r = win.run_
+    win.brain.warm = True
+    win.toggle_listen()
+    win.on_result(replace(ASK, session=win.brain.session, action="none"), .25)
+    assert not r.pending and r.deferred and not r.reveal.isHidden()
+    assert "250 ms" in r.timing.text()
+    r.nod("yes")
+    r.opts[0].click()
+    assert not win.sent
+    r.reveal.click()
+    assert r.pending and not r.deferred and r.reveal.isHidden()
+    r.choose(1)
+    assert win.sent == ["메일 열어 줘"]
+    r.defer(ASK)
+    r.clear()
+    r.show_deferred()
+    assert not r.pending and not r.deferred and not r.ask_timer.isActive()
+
+
+def test_no_nod_during_connection_prompt(win, monkeypatch):
+    r = win.run_
+    r.ask(ASK)
+    monkeypatch.setattr(A.QApplication, "activeModalWidget", lambda: r)
+    r.nod("yes")
+    assert r.pending and not win.sent
+
+
+def test_weak_choice_cannot_be_promoted_by_astra(win, monkeypatch):
+    from dataclasses import replace
+    r = win.run_
+    take = np.zeros((16, 144, 144, 3), np.uint8), None
+    r.ask(replace(ASK, take=take, supported=(True, False, True)))
+    r.on_review(r.request, 1, "추천")
+    assert r.at == 0 and "판단이 달라요" in r.hint.text()
+    r.ask(replace(ASK, take=take, supported=(False,) * 3))
+    monkeypatch.setattr(r, "consent", lambda: pytest.fail("No suitable candidate"))
+    r.review()
+    assert r.astra.isHidden() and not win.sent

@@ -36,3 +36,16 @@ jobs:
           name: LipDive-Windows
           path: dist/
           if-no-files-found: error
+      - name: Install into an empty directory and run both recognition modes
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && contains(github.event.head_commit.message, '[install]'))
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = Get-Item dist\LipDive-Setup.exe
+          $version = $setup.VersionInfo.ProductVersion
+          $target = Join-Path $env:RUNNER_TEMP "LipDive clean install"
+          $process = Start-Process $setup.FullName -ArgumentList "/S /NOLINKS `"/D=$target`"" -Wait -PassThru
+          Get-Content "$target\install.log" -Tail 24 -Encoding utf8
+          if ($process.ExitCode -ne 0) { throw "Installation failed ($($process.ExitCode))" }
+          if ((Get-Content "$target\app\.installed" -Raw) -ne $version) { throw "Installed version mismatch" }
+          Write-Output "Installed LipDive $version"

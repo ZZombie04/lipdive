@@ -103,4 +103,87 @@ def test_astra_review_limits(monkeypatch, choice, expected):
         return io.BytesIO(json.dumps({"status": "completed", "output": [{"type": "message", "content": [part]}]}).encode())
     monkeypatch.setenv("OPENAI_API_KEY", "test")
     monkeypatch.setattr(astra, "urlopen", receive)
-    assert astra.review(take, ["가", "나"]) == expected
+    assert astra.review(take, ["가", "나"], astra.API) == expected
+
+
+def test_early_abstention_requires_both_signals():
+    from lipdive.engine import Engine
+    assert Engine.weak_match(-41, "도서관에 가요", "메일 보내 줘")
+    assert Engine.weak_match(float("-inf"), "멈춰", "멈춰")
+    assert not Engine.weak_match(-11, "메일 보내 줘", "메일 보내 줘")
+    assert not Engine.weak_match(-5, "도서관에 가요", "메일 보내 줘")
+
+
+def test_optimized_cpu_front_matches_training_network():
+    torch.manual_seed(312)
+    net = vsr.LipNet(n_enc=1, n_dec=1).eval()
+    x = torch.randn(1, 3, 8, 96, 96)
+    with torch.no_grad():
+        before = net.encoder.front(x)
+        net = vsr.for_inference(net)
+        assert isinstance(net.encoder.front.conv1[1], torch.nn.Identity)
+        torch.testing.assert_close(net.encoder.front(x), before, atol=1e-5, rtol=1e-4)
+
+
+def test_keyframes_preserve_closure_and_order():
+    geom = np.full((200, 14), .1, np.float32)
+    geom[72, 0] = 0.
+    indexes = astra.keyframes(geom, 5, 197)
+    assert 72 in indexes and len(indexes) == 64
+    assert (np.diff(indexes) > 0).all() and 5 <= indexes[0] < indexes[-1] < 197
+    assert astra.keyframes(None, 0, 10).shape == (16,)
+
+
+def test_desktop_payload_and_cleanup(monkeypatch):
+    import subprocess
+    from pathlib import Path
+    monkeypatch.setattr(astra, "_codex", lambda: "codex")
+    for name in ("OPENAI_API_KEY", "CODEX_API_KEY", "OPENAI_BASE_URL"):
+        monkeypatch.setenv(name, "secret")
+    folders = []
+
+    def fake(args, **kw):
+        path = Path(kw["cwd"])
+        assert not {"CODEX_API_KEY", "OPENAI_API_KEY", "OPENAI_BASE_URL"}.intersection(kw["env"])
+        assert not kw.get("shell")
+        if args[1:] == ["login", "status"]:
+            assert not list(path.iterdir())
+            return subprocess.CompletedProcess(args, 0, b"", b"Logged in using ChatGPT")
+        folders.append(path)
+        assert args[:4] == ["codex", "exec", "--model", "gpt-6.3-astra"]
+        assert {"--ephemeral", "--ignore-user-config", "read-only", "shell_tool", "multi_agent"} <= set(args)
+        assert (path / "frames.jpg").read_bytes().startswith(b"\xff\xd8")
+        assert json.loads((path / "schema.json").read_bytes())["properties"]["choice"]["enum"] == ["0", "1", "2"]
+        assert "메일" not in str(args)
+        assert json.loads(kw["input"].decode().splitlines()[-1]) == {"1": "메일", "2": "한글"}
+        return subprocess.CompletedProcess(args, 0, b'{"choice":"2"}', b"")
+
+    monkeypatch.setattr(subprocess, "run", fake)
+    take = np.zeros((16, 144, 144, 3), np.uint8), None
+    assert astra.review(take, ["메일", "한글"]) == 1
+    assert len(folders) == 1 and not folders[0].exists()
+
+
+def test_no_api_fallback_or_auth_leak(monkeypatch):
+    import subprocess
+    monkeypatch.setattr(astra, "_codex", lambda: "codex")
+    monkeypatch.setenv("OPENAI_API_KEY", "secret")
+    monkeypatch.setattr(astra, "_api", lambda *_: pytest.fail("unexpected fallback"))
+
+    def fake(args, **kw):
+        assert args[1:] == ["login", "status"]
+        return subprocess.CompletedProcess(args, 0, b"Logged in using an API key - secret", b"")
+
+    monkeypatch.setattr(subprocess, "run", fake)
+    with pytest.raises(astra.ReviewError, match="codex login") as exc:
+        astra.check(astra.DESKTOP)
+    assert "secret" not in str(exc.value)
+
+
+def test_support_uses_same_ctc_score_as_calibration():
+    from lipdive.engine import Engine
+    lp = torch.randn(48, 72).log_softmax(1)
+    texts = ["안녕", "다음 곡 틀어 줘", "크롬 열어 줘"]
+    raw, fits, supported = Engine.support(lp, texts)
+    assert fits == pytest.approx([Engine._fit(lp, t) for t in texts])
+    assert supported == tuple(not Engine.weak_match(f, raw, t) for f, t in zip(fits, texts))

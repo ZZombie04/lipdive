@@ -270,3 +270,22 @@ def normalize(clip: np.ndarray) -> torch.Tensor:
     """(T, H, W, 3) BGR uint8 → (3, T, H, W). 학습 때와 같이 한 토막 전체의 평균·표준편차로 맞춘다."""
     x = torch.from_numpy(np.ascontiguousarray(clip)).float()
     return ((x - x.mean()) / (x.std() + 1e-5)).permute(3, 0, 1, 2)
+
+
+def for_inference(net):
+    """개인 보정까지 적용한 실행 전용 모델의 CPU 영상 앞단을 준비한다. 학습용 층은 바꾸지 않는다."""
+    if next(net.parameters()).device.type != "cpu":
+        return net
+    front = net.encoder.front
+    for layer in front.modules():
+        if isinstance(layer, nn.Sequential):
+            for i in range(len(layer) - 1):
+                if isinstance(layer[i], (nn.Conv2d, nn.Conv3d)) and isinstance(layer[i+1], (nn.BatchNorm2d, nn.BatchNorm3d)):
+                    layer[i] = nn.utils.fusion.fuse_conv_bn_eval(layer[i], layer[i+1])
+                    layer[i+1] = nn.Identity()
+    for m in front.modules():
+        if isinstance(m, nn.Conv2d):
+            m.to(memory_format=torch.channels_last)
+        elif isinstance(m, nn.Conv3d):
+            m.to(memory_format=torch.channels_last_3d)
+    return net

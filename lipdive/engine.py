@@ -108,6 +108,7 @@ class Result:
     whole: bool = False       # 말이 끝맺어졌는지. 끝맺은 지시는 기다리지 않고 보낸다.
     take: tuple | None = None # 이 말을 읽은 토막과 입 둘레 값
     session: int = 0
+    supported: tuple[bool, ...] = ()   # 후보별 영상 근거. 외부 판독이 약한 후보를 승격하지 않도록 한다.
 
 
 @dataclass
@@ -257,7 +258,7 @@ class Engine:
         self.trained = False
         self._prepare_pool()
         if not self.reload_personal():
-            self.eyes = Eyes(self, net or vsr.load(BASE, self.dev))
+            self.eyes = Eyes(self, net if net is not None else vsr.for_inference(vsr.load(BASE, self.dev)))
 
     # ── 개인 설정 ──
     def reload_personal(self) -> bool:
@@ -275,7 +276,8 @@ class Engine:
             state = torch.load(a, map_location="cpu", weights_only=True)
             with self.lock:
                 self.eyes = None              # 두 벌을 함께 들고 있지 않는다.
-                self.eyes = Eyes(self, apply_adapter(vsr.load(BASE, self.dev), state), state["blind"])
+                adapted = apply_adapter(vsr.load(BASE, self.dev), state)
+                self.eyes = Eyes(self, vsr.for_inference(adapted), state["blind"])
             self.trained = True
         if self.store:
             self.remember([(c.text, c.geometry()) for c in self.store.all()])
@@ -333,6 +335,23 @@ class Engine:
         """가장 그럴듯한 길에 견준 이 문장의 점수. 자모 하나당."""
         return float((D.ctc_scores(lp, [text])[0] - lp.max(1).values.sum().item()) / max(1, len(H.encode(text))))
 
+    @staticmethod
+    def weak_match(fit: float, raw: str, text: str) -> bool:
+        """목록 안에서 일등이어도 절대 점수와 자유 해독이 모두 어긋나면 보류한다.
+
+        자모당 최선 경로와의 로그 점수 차이 10, 입모양 편집 거리 0.3은 보수적인 초기 기준이다.
+        정확도의 확률값이 아니다. 보류한 결과도 사용자가 직접 다시 볼 수 있다.
+        """
+        return not math.isfinite(fit) or (fit < -10 and (not raw or H.distance(raw, text) > 0.3))
+
+    @classmethod
+    def support(cls, lp: torch.Tensor, texts: list[str]):
+        """한 번 인코딩한 자모 분포에서 모든 후보의 근거를 확인한다. 이 정보는 PC에만 남는다."""
+        raw = D.greedy(lp.numpy())
+        best = lp.max(1).values.sum().item()
+        fits = [float((v - best) / max(1, len(H.encode(t)))) for v, t in zip(D.ctc_scores(lp, texts), texts)]
+        return raw, fits, tuple(not cls.weak_match(f, raw, t) for f, t in zip(fits, texts))
+
     ENDINGS = ("줘", "주세요", "해", "춰", "만")
 
     def final(self, raw: np.ndarray, geom: np.ndarray | None = None, stop=None, names=(), quick=False) -> Result:
@@ -343,11 +362,15 @@ class Engine:
             mem = self.memory.match(geom) if self.memory is not None and geom is not None else {}
             ranked = self.eyes.judge(h, mask, lp, mem, float(np.diff(spoken(geom, len(raw)))[0]), self.w, stop, quick).ranked(self.w)
         text, conf = ranked[0]
-        fit = self._fit(lp, text)
-        r = Result(text, conf, "none", ranked[:3], D.greedy(lp.numpy()), fit, text.endswith(self.ENDINGS), (raw, geom))
+        free, fits, supported = self.support(lp, [t for t, _ in ranked[:3]])
+        fit = fits[0]
+        r = Result(text, conf, "none", ranked[:3], free, fit, text.endswith(self.ENDINGS), (raw, geom),
+                   supported=supported)
         halt = sum(p for t, p in ranked if self.cmd.is_stop(t))
-        if not quick and halt >= 0.5 and max(self._fit(lp, t) for t in self.cmd.stop) >= self.w.fit:
-            r.text, r.conf, r.action = text if self.cmd.is_stop(text) else self.cmd.stop[0], halt, "stop"
+        if not supported[0]:
+            return r
+        if not quick and halt >= 0.5 and self.cmd.is_stop(text) and fit >= self.w.fit:
+            r.conf, r.action = halt, "stop"
         elif conf < self.w.ask:
             r.action = "none"
         elif not quick and conf >= self.w.auto and fit >= self.w.fit and self.cmd.can_send(text, r.options):

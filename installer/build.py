@@ -58,8 +58,11 @@ def main():
         src = src.replace(f"@{k}@", v)
     cs = build / "Setup.cs"
     cs.write_text(src, "utf-8")
+    manifest = build / "app.manifest"
+    template = (ROOT / "installer" / "app.manifest").read_text("utf-8")
+    manifest.write_text(template.replace("@VERSION@", ver), "utf-8")
     exe = dist / "LipDive-Setup.exe"
-    csc(exe, cs, "/target:winexe", f"/win32icon:{ROOT / 'assets' / 'lipdive.ico'}", f"/win32manifest:{ROOT / 'installer' / 'app.manifest'}",
+    csc(exe, cs, "/target:winexe", f"/win32icon:{ROOT / 'assets' / 'lipdive.ico'}", f"/win32manifest:{manifest}",
         f"/resource:{pay},payload.zip", "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll", "/r:System.Management.dll",
         "/r:System.IO.Compression.dll", "/r:System.IO.Compression.FileSystem.dll", "/r:Microsoft.CSharp.dll")
     h = hashlib.sha256(exe.read_bytes()).hexdigest()

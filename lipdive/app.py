@@ -17,7 +17,7 @@ from PySide6.QtGui import QColor, QFont, QFontDatabase, QImage, QPainter, QPaint
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem,
                                QLineEdit, QMessageBox, QProgressBar, QPushButton, QStackedWidget, QVBoxLayout, QWidget)
 
-from . import __version__
+from . import __version__, astra
 from .store import DATA, HOME, ROOT, Store
 
 INK, SUB, LINE, BG, POINT = "#152640", "#465977", "#d4dfea", "#f1f5fa", "#185ace"
@@ -665,12 +665,21 @@ class Practice(QWidget):
 
 class Run(QWidget):
     reviewed = Signal(int, object, str)
+    checked = Signal(bool, str)
 
     def __init__(self, win):
         super().__init__()
         self.win, self.pending = win, None
         self.request = 0
         self.reviewing = False
+        self.deferred = None
+        self.provider = QComboBox(accessibleName="Astra 연결 방식")
+        self.provider.addItem("ChatGPT · Codex", astra.DESKTOP)
+        self.provider.addItem("OpenAI API", astra.API)
+        self.probe = QPushButton("연결 검사", clicked=self.check_astra)
+        self.connection = QLabel("선택 기능", objectName="sub")
+        self.provider.currentIndexChanged.connect(self.provider_changed)
+        self.checked.connect(self.checked_astra)
         self.live = QLabel("", objectName="live", wordWrap=True, alignment=Qt.AlignCenter)
         self.hint = QLabel("", objectName="sub", alignment=Qt.AlignCenter, wordWrap=True)
         self.timing = QLabel("", objectName="accent")
@@ -678,7 +687,8 @@ class Run(QWidget):
         self.opts[0].setObjectName("main")
         self.dismiss = QPushButton("취소  Esc", clicked=self.clear)
         self.astra = QPushButton("Astra로 다시 보기", clicked=self.review)
-        self.astra.setToolTip("동의한 한 건만 OpenAI API로 전송합니다. 별도 API 키와 비용이 필요합니다.")
+        self.astra.setToolTip("선택한 경로로 이번 입모양과 후보만 보냅니다. 매번 먼저 묻습니다.")
+        self.reveal = QPushButton("후보 직접 보기", clicked=self.show_deferred)
         self.reviewed.connect(self.on_review)
         for i, b in enumerate(self.opts):
             b.setShortcut(QKeySequence(f"Alt+{i + 1}"))
@@ -710,7 +720,7 @@ class Run(QWidget):
         l.setContentsMargins(0, 0, 0, 0)
         l.setSpacing(12)
         l.addWidget(row_of(self.mode, self.go, self.stop, None, self.sky, self.link))
-        tools = row_of(self.timing, None, self.astra, self.dismiss)
+        tools = row_of(self.timing, None, self.reveal, self.astra, self.dismiss)
         box = card(tools, None, self.live, self.hint, *self.opts, None, margin=16)
         box.layout().setSpacing(8)
         l.addWidget(box, 3)
@@ -719,6 +729,8 @@ class Run(QWidget):
         history = card(log_head, self.log, margin=14)
         history.layout().setSpacing(4)
         l.addWidget(history, 1)
+        l.addWidget(card(row_of(QLabel("GPT-6.3 Astra", objectName="section"), self.connection,
+                                 None, self.provider, self.probe), margin=10))
         l.addWidget(row_of(self.gestures, self.look, self.keep, self.auto, None))
         self.ask_timer = QTimer(self, singleShot=True, timeout=self.clear)
         self.clear()
@@ -741,21 +753,37 @@ class Run(QWidget):
     def clear(self):
         self.request += 1
         self.ask_timer.stop()
-        if self.pending:
+        if self.pending or self.deferred:
             self.win.overlay.hide()
-        self.pending = None
+        self.pending = self.deferred = None
         cam = getattr(self.win, "cam", None)
         if cam:
             cam.gesture_since = 0
-        for b in (*self.opts, self.dismiss, self.astra):
+        for b in (*self.opts, self.reveal, self.dismiss, self.astra):
             b.hide()
         self.live.setText("입모양으로 말해 주세요" if self.win.listening else "인식을 시작해 보세요")
         self.hint.setText("등록된 지시만 읽고 전송 전에 확인합니다" if self.mode.currentIndex() else "연결하지 않고도 인식 결과를 확인할 수 있어요")
         self.timing.clear()
 
+    def defer(self, result):
+        self.clear()
+        self.deferred = result
+        self.live.setText("다시 말해 주세요")
+        self.hint.setText("입모양과 잘 맞는 지시를 찾지 못했어요. 직접 후보를 확인할 수 있습니다.")
+        self.reveal.setVisible(bool(result.options))
+        self.dismiss.show()
+        self.ask_timer.start(18000)
+        self.win.overlay.say("다시 한번", "live", 1500)
+
+    def show_deferred(self):
+        if self.deferred:
+            self.ask(self.deferred)
+
     def ask(self, r, at=0):
         """고개를 저으면 다음 후보로 이동한다. 이전 후보의 끄덕임은 무효다."""
         self.request += 1
+        self.deferred = None
+        self.reveal.hide()
         self.pending, self.at = r, at
         text = r.options[at][0]
         self.live.setText(text)
@@ -769,8 +797,8 @@ class Run(QWidget):
                 b.setText(label if not i else t)
                 b.setShortcut(QKeySequence(f"Alt+{i + 1}"))
         self.dismiss.show()
-        self.astra.setVisible(r.take is not None)
-        self.astra.setEnabled(not self.reviewing)
+        self.astra.setVisible(r.take is not None and (not r.supported or any(r.supported)))
+        self.astra.setEnabled(not self.reviewing and self.probe.isEnabled())
         gestures = self.gestures.isChecked()
         self.win.cam.gesture_since = time.perf_counter() + 0.25 if gestures else 0
         hint = "끄덕이면 선택  ·  저으면 다음 후보" if gestures else "위에서부터 Alt+1, Alt+2, Alt+3으로 선택"
@@ -802,7 +830,7 @@ class Run(QWidget):
                 self.win.send(t)
 
     def nod(self, g):
-        if not self.pending or not self.gestures.isChecked() or not self.win.cam.gesture_since:
+        if QApplication.activeModalWidget() or not self.pending or not self.gestures.isChecked() or not self.win.cam.gesture_since:
             return
         if g == "yes":
             self.pick(self.at)
@@ -812,48 +840,91 @@ class Run(QWidget):
             self.clear()
             self.win.overlay.say("취소", "live", 900)
 
-    def review(self):
-        if not self.pending or self.reviewing or not self.pending.take:
+    def provider_changed(self):
+        self.connection.setText("선택 기능" if self.provider.currentData() == astra.DESKTOP else "별도 과금")
+        self.connection.setToolTip("")
+
+    def consent(self, check=False):
+        desktop = self.provider.currentData() == astra.DESKTOP
+        if not desktop and not os.environ.get("OPENAI_API_KEY"):
+            QMessageBox.information(self, "OpenAI API", "API 키가 없습니다. ChatGPT 연결을 선택하거나 API 키를 설정해 주세요.")
+            return False
+        data = ("카메라를 사용하지 않고 원 세 개가 그려진 시험 그림을" if check else
+                "이번 입 주변 사진 한 장과 발화 길이, 입 벌림 변화, 후보 문장을")
+        route = "ChatGPT에 연결한 Codex" if desktop else "OpenAI API"
+        detail = ("ChatGPT 사용 한도가 적용됩니다. 사진은 임시 폴더에 만들고 요청이 끝나면 지웁니다."
+                  if desktop else "API 사용료가 발생합니다.")
+        prompt = f"{data} {route}로 보낼까요?\n{detail}"
+        return QMessageBox.question(self, "GPT-6.3 Astra", prompt, QMessageBox.Yes | QMessageBox.No,
+                                    QMessageBox.No) == QMessageBox.Yes
+
+    def busy(self, value):
+        self.reviewing = value
+        for button in (self.astra, self.probe, self.provider):
+            button.setEnabled(not value)
+
+    def check_astra(self):
+        if self.reviewing or not self.consent(check=True):
             return
-        if not os.environ.get("OPENAI_API_KEY"):
-            self.hint.setText("OpenAI API 키가 없어요. 설정 방법은 README를 참고하세요.")
+        provider = self.provider.currentData()
+        self.busy(True)
+        self.connection.setText("검사 중…")
+
+        def work():
+            try:
+                astra.check(provider)
+                self.checked.emit(True, "그림 검사 통과")
+            except astra.ReviewError as error:
+                self.checked.emit(False, str(error))
+
+        threading.Thread(target=work, daemon=False).start()
+
+    def checked_astra(self, ok, status):
+        self.busy(False)
+        self.connection.setText("그림 검사 통과" if ok else "연결 확인 필요")
+        self.connection.setToolTip(status)
+        if not ok:
+            QMessageBox.information(self, "Astra 연결", status)
+
+    def review(self):
+        if (not self.pending or self.reviewing or not self.pending.take
+                or self.pending.supported and not any(self.pending.supported)):
             return
         self.ask_timer.stop()
         self.win.cam.gesture_since = 0
         request = self.request
         self.win.overlay.hide()
-        message = ("이번 입 주변 사진 묶음 한 장과 후보 문장을 OpenAI API에 보낼까요?\n"
-                   "GPT-6.3 Astra 사용료가 발생합니다. 결과는 직접 확인한 뒤 보냅니다.")
-        answer = QMessageBox.question(self, "이번 발화 다시 보기", message,
-                                      QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+        agreed = self.consent()
         if request != self.request:
             return
-        if answer != QMessageBox.Yes:
+        if not agreed:
             self.ask(self.pending, self.at)
             return
+        provider = self.provider.currentData()
         take, texts = self.pending.take, [t for t, _ in self.pending.options]
-        self.astra.setEnabled(False)
-        self.reviewing = True
+        self.busy(True)
         self.hint.setText("Astra가 후보를 비교하고 있어요. 직접 선택해도 됩니다.")
-        self.ask_timer.start(30000)
+        self.ask_timer.start(60000)
 
         def work():
-            from .astra import review
             try:
-                choice = review(take, texts)
+                choice = astra.review(take, texts, provider)
                 status = "Astra 추천  ·  직접 확인해 주세요" if choice is not None else "Astra도 구분하기 어려워요"
-            except (OSError, ValueError, KeyError, TypeError, AttributeError):
-                choice, status = None, "Astra에 연결하지 못했어요. 기존 후보를 유지합니다."
+            except astra.ReviewError as error:
+                choice, status = None, str(error)
             self.reviewed.emit(request, choice, status)
 
-        threading.Thread(target=work, daemon=True).start()
+        # 창을 닫더라도 전송에 쓴 임시 파일을 지운 다음 종료한다.
+        threading.Thread(target=work, daemon=False).start()
 
     def on_review(self, request, choice, status):
-        self.reviewing = False
-        self.astra.setEnabled(True)
+        self.busy(False)
         if self.pending and request == self.request:
+            if choice is not None and self.pending.supported and not self.pending.supported[choice]:
+                choice, status = None, "기본 모델과 Astra의 판단이 달라요"
             self.ask(self.pending, self.at if choice is None else choice)
-            self.timing.setText(status)
+            self.timing.setText("Astra" if choice is not None else "기존 후보 유지")
+            self.hint.setText(status + "  ·  " + self.hint.text())
 
     def add_log(self, text, right=""):
         it = QListWidgetItem(f"{time.strftime('%H:%M:%S')}   {text}" + (f"   {right}" if right else ""))
@@ -869,7 +940,7 @@ class Window(QWidget):
         super().__init__(objectName="root")
         from .engine import PERSONAL, Commands
         self.setWindowTitle("LipDive")
-        self.resize(1060, 680)
+        self.resize(1060, 706)
         self.personal = PERSONAL
         self.personal.mkdir(parents=True, exist_ok=True)
         self.commands, self.store = Commands(), Store()
@@ -1018,16 +1089,18 @@ class Window(QWidget):
     def on_result(self, r, sec):
         if not self.listening or r.session != self.brain.session:
             return
-        self.run_.timing.setText(f"판단  {sec * 1000:.0f} ms")
-        if r.action == "stop":
+        if QApplication.activeModalWidget():
+            self.run_.defer(r)
+        elif r.action == "stop":
             self.stop_all()
         elif r.action == "send" and self.run_.auto.isChecked() and self.sender.sky.connected:
             self.send(r.text)
         elif r.action in ("send", "confirm"):
             self.run_.ask(r)
         else:
-            self.run_.live.setText("다시 말해 주세요")
-            self.overlay.say("다시 한번", "live", 1000)
+            self.run_.defer(r)
+        if self.run_.pending or self.run_.deferred:
+            self.run_.timing.setText(f"판단  {sec * 1000:.0f} ms")
 
     def send(self, text):
         self.run_.live.setText(text)
@@ -1149,15 +1222,15 @@ def main():
     if fam:
         app.setFont(QFont(fam))
     app.setStyleSheet(QSS)
-    if settings().get("consent") != 3:
-        m = QMessageBox(QMessageBox.NoIcon, "LipDive", "웹캠으로 입모양을 읽습니다.\n연습 녹화는 이 PC에 저장됩니다. Astra 재검토는 매번 동의할 때만 입 주변 사진과 후보를 OpenAI API로 보냅니다.\n"
-                        "말할 때 앞에 있는 창의 단추와 메뉴 이름을 읽습니다. 저장하거나 밖으로 보내지 않습니다.")
+    if settings().get("consent") != 5:
+        m = QMessageBox(QMessageBox.NoIcon, "LipDive", "웹캠으로 입모양을 읽습니다.\n연습 녹화는 이 PC에 저장됩니다. Astra 재검토에 동의하면 이번 입 주변 사진과 움직임, 후보를 선택한 ChatGPT 또는 API로 보냅니다.\n"
+                        "화면 단추 참고를 켜면 메뉴 이름 등이 후보 문장에 들어갈 수 있습니다.")
         ok = m.addButton("동의", QMessageBox.AcceptRole)
         m.addButton("닫기", QMessageBox.RejectRole)
         m.exec()
         if m.clickedButton() is not ok:
             return 0
-        save_settings(consent=3)
+        save_settings(consent=5)
     w = Window()
     w.show()
     return app.exec()

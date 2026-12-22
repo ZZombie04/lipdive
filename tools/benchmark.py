@@ -13,7 +13,7 @@ import torch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from lipdive import __version__, engine, face, segment, vsr
+from lipdive import __version__, engine, face, segment
 
 
 def read(path):
@@ -47,7 +47,7 @@ def main():
     cv2.setNumThreads(1)
     commands = engine.Commands(ROOT / "commands.json")
     with tempfile.TemporaryDirectory() as tmp:
-        model = engine.Engine(net=vsr.load(engine.BASE), commands=commands, personal=Path(tmp))
+        model = engine.Engine(commands=commands, personal=Path(tmp))
     print(__version__, torch.__version__, model.dev, len(commands.texts), "commands", flush=True)
     modes = [{"quick": False}, {"quick": True}] if "quick" in inspect.signature(model.final).parameters else [{}]
     for path in args.samples:
