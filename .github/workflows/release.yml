@@ -1,0 +1,46 @@
+name: Publish tested Windows installer
+
+on:
+  workflow_dispatch:
+    inputs:
+      build:
+        description: "Windows 설치 테스트를 통과한 실행 번호"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the build and publish its original files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD: ${{ inputs.build }}
+        run: |
+          set -euo pipefail
+          [[ "$BUILD" =~ ^[0-9]+$ ]]
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$BUILD"
+          sha=$(gh api "$run" --jq 'select(.conclusion=="success" and .head_branch=="main" and .path==".github/workflows/windows.yml" and (.event=="push" or .event=="workflow_dispatch") and .head_repository.full_name==.repository.full_name) | .head_sha')
+          [[ "$sha" =~ ^[[:xdigit:]]{40}$ ]]
+          git merge-base --is-ancestor "$sha" "$GITHUB_SHA"
+          git diff --exit-code "$sha" "$GITHUB_SHA" -- . ':(exclude)docs/**' ':(exclude)README.md' ':(exclude).github/workflows/release.yml'
+          gh api "$run/jobs" --jq '.jobs[].steps[] | select(.name=="Install into an empty directory and run both recognition modes") | .conclusion' | grep -Fx success
+          version=$(sed -n 's/^__version__ = "\([0-9.]*\)"$/\1/p' lipdive/__init__.py)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          notes="docs/releases/$version.md"
+          test -s "$notes"
+          gh run download "$BUILD" --name LipDive-Windows --dir dist
+          cd dist
+          test "$(awk '{print $1}' SHA256SUMS.txt)" = "$(sha256sum LipDive-Setup.exe | cut -d ' ' -f 1)"
+          gh release create "v$version" LipDive-Setup.exe SHA256SUMS.txt --target "$GITHUB_SHA" \
+            --title "LipDive $version" --notes-file "../$notes" --latest
