@@ -4,26 +4,29 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>LipDive — 소리 없이, 입모양으로 PC에 지시하기</title>
-<meta name="description" content="웹캠이 한국어 입모양을 읽어 ChatGPT 스카이다이브에 바로 지시합니다. Windows용 무료 오픈소스.">
+<meta name="description" content="마이크 없이 한국어 입모양으로 ChatGPT 스카이다이브를 조작하는 Windows 앱. 연습과 인식은 PC에서 할 수 있습니다.">
 <meta property="og:type" content="website">
 <meta property="og:title" content="LipDive — 소리 없이, 입모양으로">
-<meta property="og:description" content="웹캠이 한국어 입모양을 읽어 스카이다이브에 바로 지시합니다.">
+<meta property="og:description" content="웹캠으로 입모양을 읽고 보낼 지시를 직접 고릅니다.">
 <meta property="og:url" content="https://zzombie04.github.io/lipdive/">
 <meta property="og:image" content="https://zzombie04.github.io/lipdive/og.png">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="theme-color" content="#111113">
+<meta name="theme-color" content="#142641">
 <link rel="icon" href="icon.png">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <style>
-:root{--ink:#111113;--sub:#6e6e73;--line:#e3e3e6;--bg:#f5f5f7;--point:#0a66ff}
+:root{--ink:#142641;--sub:#4b607e;--line:#e3e3e6;--bg:#f1f5fa;--point:#185ace}
 *{box-sizing:border-box;margin:0}
 html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
 body{font-family:"Pretendard Variable",Pretendard,"Malgun Gothic",system-ui,sans-serif;color:var(--ink);background:#fff;line-height:1.55;word-break:keep-all;overflow-wrap:break-word;font-size:18px}
 a{color:inherit}
 .w{width:min(1080px,100% - 48px);margin-inline:auto}
 nav{position:sticky;top:0;z-index:9;background:#fff;border-bottom:1px solid var(--line)}
-nav .w{display:flex;align-items:center;gap:28px;height:56px;font-size:15px}
-nav b{font-size:17px;margin-right:auto}
+nav .w{display:flex;align-items:center;gap:28px;font-size:15px}
+nav b{display:flex;align-items:center;gap:10px;font-size:21px;letter-spacing:-.04em;margin-right:auto}
+nav img{width:32px;height:32px}
+section{scroll-margin-top:56px}
+nav .w{height:68px}
 nav a{text-decoration:none;color:var(--sub)}
 nav a:hover{color:var(--ink)}
 .btn{display:inline-block;background:var(--ink);color:#fff;text-decoration:none;font-weight:600;padding:15px 28px;border-radius:12px;border:1px solid var(--ink)}
@@ -31,35 +34,55 @@ nav a:hover{color:var(--ink)}
 .btn.line{background:none;color:var(--ink);border-color:#c9c9ce}
 .btn:hover{background:var(--point);border-color:var(--point);color:#fff}
 :focus-visible{outline:3px solid var(--point);outline-offset:3px;border-radius:6px}
-h1{font-size:clamp(42px,7.4vw,92px);line-height:1.08;letter-spacing:-.045em;font-weight:760}
+h1{font-size:clamp(38px,5.1vw,68px);line-height:1.16;letter-spacing:-.045em;font-weight:760}
 h2{font-size:clamp(32px,4.8vw,58px);line-height:1.15;letter-spacing:-.038em;font-weight:740}
 h3{font-size:22px;letter-spacing:-.02em}
 .lead{font-size:clamp(18px,2vw,23px);color:var(--sub);margin-top:22px;max-width:36em}
-section{padding:clamp(88px,13vw,168px) 0}
+section{padding:clamp(64px,8vw,114px) 0}
 .gray{background:var(--bg)}
-.dark{background:var(--ink);color:#f5f5f7}
-.dark .lead,.dark .s{color:#a1a1a6}
+.dark{background:var(--ink);color:#f1f5fa}
+.dark .lead,.dark .s{color:#c9d9ef}
 .s{color:var(--sub)}
 
 /* 첫 화면 */
-.hero{padding:clamp(56px,8vw,104px) 0 0;text-align:center;overflow:hidden}
-.hero .lead{margin-inline:auto}
-.cta{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:34px}
-.meta{font-size:14px;color:var(--sub);margin-top:16px}
-.stage{margin:clamp(44px,6vw,76px) auto 0;background:var(--ink);color:#fff;border-radius:28px 28px 0 0;padding:clamp(26px,4vw,52px) 24px 0;position:relative}
-.stage svg{display:block;width:min(560px,92%);margin:0 auto;overflow:visible}
-.say{min-height:2.6em;margin-top:clamp(8px,2vw,22px);display:flex;align-items:center;justify-content:center}
-.pill{display:inline-flex;align-items:center;gap:14px;background:#232327;border-radius:99px;padding:13px 28px;font-size:clamp(19px,2.6vw,28px);font-weight:650;min-height:58px}
-.pill i{width:11px;height:11px;border-radius:50%;background:#8e8e93;transition:background .2s;flex:none}
-.pill.sent i{background:var(--point)}
-.try{display:flex;gap:10px;justify-content:center;padding:26px 0 40px;flex-wrap:wrap}
-.try input{font:inherit;font-size:16px;color:#fff;background:#1c1c1f;border:1px solid #3a3a3f;border-radius:10px;padding:11px 16px;width:min(320px,100%)}
-.try button{font:inherit;font-size:16px;font-weight:600;background:#fff;color:var(--ink);border:0;border-radius:10px;padding:11px 20px;cursor:pointer}
-.try button:hover{background:var(--point);color:#fff}
+.hero{padding:clamp(50px,7vw,96px) 0;background:var(--bg)}
+.hero .w{display:grid;grid-template-columns:1fr 1fr;gap:40px;align-items:center}
+.hero .lead{max-width:22em;font-size:clamp(18px,1.6vw,21px)}
+.hero .cta{justify-content:flex-start}
+.hero h1 em{color:var(--point);font-style:normal}
+.cta{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:30px}
+.cta .btn:first-child{background:var(--point);border-color:var(--point)}
+.cta .btn:first-child:hover{background:#103c89}
+.meta{font-size:15px;color:var(--sub);margin-top:16px}
+.kicker{margin:0 0 20px;color:#005e58;font-size:16px;font-weight:650}
+.stage{min-width:0;background:radial-gradient(ellipse at 50% 35%,#274b7c,#12213b 80%);color:#fff;border-radius:24px;padding:24px;position:relative;text-align:center;box-shadow:0 18px 40px #1426411a}
+.stage svg{display:block;width:min(380px,96%);margin:16px auto;overflow:visible}
+.caption{color:#cbdbf5;font-size:15px;display:flex;gap:8px;align-items:center;text-align:left}
+.caption::before{content:"";background:#7ce4c8;width:8px;height:8px;border-radius:50%}
+.say{min-height:72px;display:flex;align-items:center;justify-content:center}
+.pill{display:inline-flex;align-items:center;gap:12px;font-size:clamp(18px,2vw,24px);font-weight:650}
+.pill i{width:9px;height:9px;border-radius:50%;background:#9bb3d6;transition:background .2s;flex:none}
+.pill.sent i{background:#7ce4c8}
+.try{display:flex;gap:8px;justify-content:center;padding-top:16px;border-top:1px solid #415b7d}
+.try input{font:inherit;font-size:16px;color:#fff;background:#162945;border:1px solid #6982a8;border-radius:10px;padding:10px 12px;min-width:0;flex:1}
+.try input::placeholder{color:#b9cbe4}
+.try button{font:inherit;font-size:16px;font-weight:600;background:#fff;color:var(--ink);border:0;border-radius:10px;padding:10px 16px;cursor:pointer}
+.try button:hover{background:#c6e4ff}
+@media(max-width:900px){
+ .hero .w{grid-template-columns:1fr;gap:36px}
+ .hero .lead{margin-inline:auto}
+ .hero{text-align:center}
+ .hero .cta{justify-content:center}
+ .stage{width:min(100%,500px);margin:auto;padding:20px}
+ .btn{padding:13px 18px;font-size:16px}
+ .w{width:min(1080px,100% - 32px)}
+ .say{min-height:64px}
+ .try button{padding:10px}
+}
 
 /* 흐름 */
 .flow{display:grid;grid-template-columns:repeat(3,1fr);gap:0;margin-top:64px;border-top:1px solid var(--line)}
-.flow li{list-style:none;padding:30px 30px 0 0}
+.flow>div{padding:28px 24px 0 0}.flow li{list-style:none;padding:30px 30px 0 0}
 .flow{padding:0}
 .flow .n{color:var(--point);font-weight:700;font-size:15px}
 .flow h3{margin:8px 0 10px;font-size:26px}
@@ -73,16 +96,6 @@ section{padding:clamp(88px,13vw,168px) 0}
 .trio b{display:block;font-size:34px;margin-top:6px;letter-spacing:-.03em}
 .ways{padding:0;margin-top:30px}
 .ways li{list-style:none;padding:16px 0;border-top:1px solid var(--line);display:grid;grid-template-columns:7.2em 1fr;gap:14px}
-
-/* 시간 */
-.time{margin-top:64px}
-.bar{display:flex;height:64px;border-radius:14px;overflow:hidden;background:#232327}
-.bar span{display:flex;align-items:center;justify-content:center;font-weight:650;font-size:16px;white-space:nowrap;transform-origin:left;transition:transform 1s cubic-bezier(.2,.7,.2,1)}
-.bar .a{background:#3a3a3f}.bar .b{background:#6e6e73}.bar .c{background:var(--point)}
-.keys{display:flex;gap:34px;flex-wrap:wrap;margin-top:22px;font-size:16px;color:#a1a1a6}
-.keys b{color:#fff;font-weight:650}
-.fine{font-size:14px;color:var(--sub);margin-top:26px}
-.dark .fine{color:#8e8e93}
 
 figure{margin-top:56px;border:1px solid var(--line);border-radius:20px;overflow:hidden;background:var(--bg)}
 figure img{display:block;width:100%;height:auto}
@@ -102,107 +115,90 @@ footer{border-top:1px solid var(--line);padding:38px 0 60px;color:var(--sub);fon
 footer .w{display:flex;gap:12px 28px;flex-wrap:wrap}
 footer p{flex-basis:100%}
 
-.js .r{opacity:0;transform:translateY(34px);transition:opacity .8s,transform .9s cubic-bezier(.2,.7,.2,1)}
-.js .r.on{opacity:1;transform:none}
-.js .bar.r{opacity:1;transform:none}
-.js .bar.r:not(.on) span{transform:scaleX(0)}
-.js .bar span:nth-child(2){transition-delay:.35s}.js .bar span:nth-child(3){transition-delay:.7s}
 @media(max-width:780px){
  body{font-size:17px}
  nav a:not(.btn){display:none}
  .flow{grid-template-columns:1fr}.flow li,.flow li+li{padding:26px 0;border-left:0}.flow li+li{border-top:1px solid var(--line)}
  .same{grid-template-columns:1fr}
- .bar span{font-size:13px}
+
  th{width:36%}
- .stage{border-radius:22px 22px 0 0}
+
 }
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.js .r,.js .bar.r span,.js .bar.r:not(.on) span{opacity:1;transform:none;transition:none}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 </style>
 </head>
 <body>
-<nav><div class="w"><b>LipDive</b><a href="#how">작동 방식</a><a href="#speed">속도</a><a href="#limits">한계</a><a href="https://github.com/ZZombie04/lipdive">GitHub</a><a class="btn sm" href="#install">설치</a></div></nav>
+<nav><div class="w"><b><img alt="" src="icon.png">LipDive</b><a href="#how">작동 방식</a><a href="#speed">인식 모드</a><a href="#limits">한계</a><a href="https://github.com/ZZombie04/lipdive">GitHub</a><a class="btn sm" href="#install">설치</a></div></nav>
 
 <header class="hero"><div class="w">
- <h1>소리 없이 말하면<br>PC가 움직입니다</h1>
- <p class="lead">웹캠이 한국어 입모양을 읽어 ChatGPT 스카이다이브에 바로 지시합니다.</p>
- <div class="cta"><a class="btn" href="https://github.com/ZZombie04/lipdive/releases/latest/download/LipDive-Setup.exe">Windows용 받기</a><a class="btn line" href="https://github.com/ZZombie04/lipdive">코드 보기</a></div>
- <p class="meta">0.10 시험판 · 무료 · 오픈소스 · 영상은 내 PC 밖으로 나가지 않습니다</p>
+ <div>
+  <p class="kicker">Windows용 한국어 입모양 인식  ·  0.11 시험판</p>
+  <h1>소리 없이<br><em>입모양으로</em> 지시하기</h1>
+  <p class="lead">“첫 번째 메일 열어서 요약해 줘.”<br>웹캠 앞에서 입술만 움직여 보세요. 읽어 낸 문장을 확인하고 ChatGPT 스카이다이브에 보낼 수 있어요.</p>
+  <div class="cta"><a class="btn" href="#install">설치 방법</a><a class="btn line" href="#how">사용법 보기</a></div>
+  <p class="meta">마이크 없이 작동합니다. 기본 인식은 내 PC에서 처리합니다.</p>
+ </div>
  <div class="stage">
-  <svg id="mouth" viewBox="0 0 560 260" role="img" aria-label="말하는 입모양"><path fill="#f5f5f7" d="M70 130C140 70 210 48 252 48C268 48 275 56 280 62C285 56 292 48 308 48C350 48 420 70 490 130C430 206 350 232 280 232C210 232 130 206 70 130Z"/><path fill="#0a66ff" d="M130 130C190 104 240 100 280 104C320 100 370 104 430 130C380 164 330 176 280 176C230 176 180 164 130 130Z"/></svg>
+  <div class="caption">입모양 예시 · 카메라를 켜지 않습니다</div>
+  <svg id="mouth" viewBox="0 0 560 260" role="img" aria-label="말하는 입모양"><path fill="#f1f5fa" d="M70 130C140 70 210 48 252 48C268 48 275 56 280 62C285 56 292 48 308 48C350 48 420 70 490 130C430 206 350 232 280 232C210 232 130 206 70 130Z"/><path fill="#185ace" d="M130 130C190 104 240 100 280 104C320 100 370 104 430 130C380 164 330 176 280 176C230 176 180 164 130 130Z"/></svg>
   <div class="say" aria-live="off"><span class="pill sent" id="pill"><i></i><span id="txt">크롬 열어 줘</span></span></div>
   <form class="try" id="try"><input id="in" maxlength="24" aria-label="입모양으로 볼 문장" placeholder="문장을 넣어 보세요"><button>입모양 보기</button></form>
  </div>
 </div></header>
 
 <section id="how"><div class="w">
- <h2 class="r">타이핑이 아니라<br>지시입니다</h2>
- <p class="lead r">글자를 받아 적고 끝나지 않습니다. 말을 마치는 순간 스카이다이브가 받아 화면을 직접 조작합니다.</p>
+ <h2>한마디씩, 내 속도에 맞춰</h2>
  <ol class="flow">
-  <li class="r"><span class="n">1</span><h3>입모양</h3><p class="s">단추를 누르지 않습니다. 입이 움직이면 시작하고 멈추면 한마디로 자릅니다.</p></li>
-  <li class="r"><span class="n">2</span><h3>한국어</h3><p class="s">초성·중성·종성으로 읽고, 말이 되는 지시 가운데 가장 맞는 문장을 고릅니다.</p></li>
-  <li class="r"><span class="n">3</span><h3>스카이다이브</h3><p class="s">끄덕이면 보내고, 고개를 저으면 다음 후보로 넘어갑니다. “멈춰” 하면 멈춥니다.</p></li>
+  <li><span class="n">01</span><h3>입모양 맞추기</h3><p class="s">입술이 밝고 선명하게 보이도록 카메라를 맞추세요. 말이 중간에 잘리면 ‘말 사이를 길게 기다리기’를 켜세요.</p></li>
+  <li><span class="n">02</span><h3>연결 전 시험하기</h3><p class="s">실행 탭에서 ‘인식 시작’을 누르세요. 연결 전에는 다른 앱으로 지시가 넘어가지 않습니다.</p></li>
+  <li><span class="n">03</span><h3>후보 고르기</h3><p class="s">끄덕이면 선택하고 고개를 저으면 다음 후보로 넘어갑니다. 앱 안에서 버튼이나 키보드로도 고를 수 있어요.</p></li>
  </ol>
+ <figure><img src="run.png" width="1060" height="680" alt="메일 보내 줘, 메일 보여 줘, 메일 열어 줘 중 하나를 선택하는 실행 화면"></figure>
 </div></section>
 
 <section class="gray"><div class="w same">
  <div>
-  <h2 class="r">봄, 몸, 폼.<br>입모양은 같습니다</h2>
-  <p class="lead r">한국어는 입술만 보아서는 구별되지 않는 소리가 많습니다. 그래서 세 가지를 함께 봅니다.</p>
-  <ul class="ways r"><li><b>지시의 짜임</b><span class="s">‘무엇을 어떻게 해 줘’ 꼴이면 처음 하는 말도 받습니다. 두 동작을 이어도 됩니다.</span></li><li><b>흐름과 길이</b><span class="s">우리말로 자연스럽고, 말한 길이가 맞는 쪽을 고릅니다.</span></li><li><b>내 입모양</b><span class="s">연습 녹화로 모델을 나에게 맞춥니다.</span></li></ul>
+  <h2>봄, 몸, 폼.<br>어떻게 구별할까요?</h2>
+  <p class="lead">입술만 보면 세 낱말이 거의 똑같습니다. “봄 사진 찾아 줘”처럼 낱말에 앞뒤 단서를 더해 내 지시로 등록해 보세요.</p>
+  <ul class="ways"><li><b>문장 구조</b><span class="s">대상과 동작을 조합해 처음 보는 지시도 후보로 만듭니다.</span></li><li><b>말하는 습관</b><span class="s">연습한 입 움직임과 문장의 길이를 함께 비교합니다.</span></li><li><b>화면 단서</b><span class="s">원하면 앞에 있는 창의 단추 이름도 참고합니다.</span></li></ul>
  </div>
- <div class="trio r" id="trio" aria-label="같은 입모양 세 낱말"><div><svg viewBox="60 20 440 230"></svg><b>봄</b></div><div><svg viewBox="60 20 440 230"></svg><b>몸</b></div><div><svg viewBox="60 20 440 230"></svg><b>폼</b></div></div>
+ <div class="trio" id="trio" aria-label="입모양이 비슷한 세 낱말"><div><svg viewBox="60 20 440 230"></svg><b>봄</b></div><div><svg viewBox="60 20 440 230"></svg><b>몸</b></div><div><svg viewBox="60 20 440 230"></svg><b>폼</b></div></div>
 </div></section>
 
 <section id="speed" class="dark"><div class="w">
- <h2 class="r">입을 다물고<br>0.7초</h2>
- <p class="lead r">입이 멈칫하면 미리 풀기 시작합니다. 말이 끝났다고 판단할 즈음에는 답이 나와 있습니다.</p>
- <div class="time"><div class="bar r"><span class="a" style="flex:210">멈춤 확인</span><span class="b" style="flex:360">판단</span><span class="c" style="flex:130">전송</span></div>
- <div class="keys r"><span>멈춤 확인 <b>210ms</b></span><span>판단 <b>360ms</b></span><span>전송 <b>130ms</b></span></div></div>
- <p class="fine r">인텔 Core Ultra 7 258V(Arc 140V)에서 짧은 지시를 잰 값이며, 전송은 시험용 입력창 기준입니다. 열여섯 글자짜리 긴 문장은 약 1초입니다. 스카이다이브가 화면을 조작하는 시간은 들어 있지 않습니다.</p>
+ <h2>자주 쓰는 지시는 빠르게</h2>
+ <div class="flow">
+  <div><h3>일반 인식</h3><p class="s">“새 폴더 열어서 사진 찾아 줘”처럼 낱말을 조합하고 두 동작을 연결할 때 쓰세요.</p></div>
+  <div><h3>빠른 인식</h3><p class="s">기본 지시 222개와 직접 추가한 지시 안에서만 고릅니다. 전송 전에 항상 물어봅니다.</p></div>
+  <div><h3>Astra 재검토</h3><p class="s">한 번 더 비교하고 싶을 때만 사용하세요. 매번 동의를 받고 입 주변 사진 묶음과 후보를 OpenAI API로 보냅니다. 별도 키와 비용이 필요합니다.</p></div>
+ </div>
 </div></section>
 
 <section><div class="w">
- <h2 class="r">쓸수록이 아니라<br>연습한 만큼</h2>
- <p class="lead r">서로 다른 문장 120개를 소리 없이 따라 말하고 ‘익히기’를 누릅니다. 학습에 쓰지 않은 녹화로 정확도를 재고, 나아졌을 때만 바꿉니다.</p>
- <figure class="r"><img src="practice.png" width="1960" height="1240" loading="lazy" alt="연습 화면. 가운데에 따라 말할 문장이 크게 보인다"></figure>
+ <h2>첫 연습은 24문장으로</h2>
+ <p class="lead">모든 초성과 모음이 한 번 이상 나옵니다. ‘익히기’를 마치고 ‘실력 확인’에서 열 문장을 새로 말해 보세요. 이때는 녹화를 남기지 않습니다.</p>
+ <figure><img src="practice.png" width="1060" height="680" loading="lazy" alt="기초 24문장 중 이거 복사해 줘를 연습하는 화면"></figure>
 </div></section>
 
 <section id="limits" class="gray"><div class="w">
- <h2 class="r">아직 어려운 것</h2>
- <table class="r">
-  <tr><th>시험판</th><td>실제 스카이다이브로 보내기, 여러 사람에게서의 정확도, 엔비디아 그래픽은 아직 확인하는 중입니다.</td></tr>
-  <tr><th>정확도</th><td>한 사람이 93번 연습한 뒤 잰 값입니다. 연습한 지시는 한 번에 95%, 세 후보 안에서 100%를 맞혔습니다. 연습하지 않은 지시는 65%와 86%, 기본 목록에도 없는 말은 51%와 70%입니다. 작은 표본이고, 사람마다 다릅니다.</td></tr>
-  <tr><th>일상 문장</th><td>“비가 많이 와서 버스를 탔어요” 같은 말은 받아 적지 않습니다. PC에 시키는 말만 알아듣습니다.</td></tr>
-  <tr><th>연습 전</th><td>모든 지시를 보내기 전에 묻습니다. 바로 보내기는 내 시험 정확도가 95%를 넘는 구간에서만 켜집니다.</td></tr>
-  <tr><th>옆모습·어두운 곳</th><td>얼굴을 돌리면 하던 말을 버립니다. 정면과 밝은 조명이 필요합니다.</td></tr>
-  <tr><th>그래픽 없는 PC</th><td>CPU로도 돌아가지만 느립니다. 인텔 Arc나 엔비디아를 권합니다.</td></tr>
+ <h2>사용 전에 알아두세요</h2>
+ <table>
+  <tr><th>인식 범위</th><td>한국어 PC 지시를 읽습니다. 자유로운 대화를 받아쓰는 용도로는 어렵습니다. 말을 하지 않아도 표정 변화로 후보가 뜰 수 있습니다.</td></tr>
+  <tr><th>정확도</th><td>개인차가 크고 0.11의 여러 사용자 대상 정확도는 아직 측정하지 않았습니다. 중요한 지시는 보낼 문장과 작업 결과를 직접 확인하세요.</td></tr>
+  <tr><th>전송</th><td>자동 전송은 기본으로 꺼져 있습니다. 삭제나 결제, 메일 보내기 등은 자동 전송 대상에서 제외됩니다. 작업을 멈추려면 ‘작업 멈춤’을 누르세요.</td></tr>
+  <tr><th>개인정보</th><td>일반 인식과 개인 학습은 PC에서 진행합니다. 연습 영상은 얼굴 아래쪽만 저장합니다. Astra 재검토를 요청하면 이번 입 주변 사진과 후보 문장이 외부로 나갑니다.</td></tr>
  </table>
 </div></section>
 
-<section><div class="w">
- <h2 class="r">함부로 움직이지<br>않게</h2>
- <table class="r">
-  <tr><th>늘 묻는 말</th><td>보내기, 삭제, 결제, 제출처럼 되돌리기 어려운 지시는 확신이 높아도 끄덕임을 기다립니다.</td></tr>
-  <tr><th>관리자 권한</th><td>스카이다이브에 글을 넣는 작은 프로그램 하나만 씁니다. 할 수 있는 일은 다섯 가지이고 코드는 한 파일입니다.</td></tr>
-  <tr><th>영상</th><td>PC 안에서만 처리합니다. 연습 녹화는 내 폴더에만 남고, 지울 수 있습니다.</td></tr>
-  <tr><th>화면</th><td>앞에 있는 창의 단추 이름을 읽어 후보를 고를 때만 씁니다. 저장하거나 보내지 않으며 끌 수 있습니다.</td></tr>
- </table>
-</div></section>
-
-<section id="install" class="gray"><div class="w">
- <h2 class="r">설치</h2>
+<section id="install"><div class="w">
+ <h2>Windows에 설치하기</h2>
+ <p class="lead">64비트 Windows 10(2004) 이상, 웹캠, 디스크 여유 8GB가 필요합니다. 지시를 보내려면 스카이다이브를 사용할 수 있는 ChatGPT 앱이 있어야 합니다.</p>
  <ol class="steps">
-  <li class="r"><div><h3>받아서 실행</h3><p>서명이 없는 프로그램이라 Windows가 경고합니다. ‘추가 정보’에서 ‘실행’을 누릅니다.</p></div></li>
-  <li class="r"><div><h3>기다리기</h3><p>구성 요소와 입모양 모델(290MB)을 원래 배포처에서 받습니다. 디스크 여유 8GB가 필요합니다.</p></div></li>
-  <li class="r"><div><h3>연습하고 익히기</h3><p>120문장 한 바퀴를 하고 익히기를 누릅니다.</p></div></li>
-  <li class="r"><div><h3>연결하고 말하기</h3><p>Windows 확인 창에서 승인한 뒤 <code>Ctrl+Alt+L</code>로 듣기를 켭니다.</p></div></li>
+  <li><div><h3>버전 확인</h3><p>GitHub 릴리스에서 버전과 SHA256SUMS.txt를 확인하세요. 0.11 시험판의 빌드 파일은 GitHub Actions에서도 받을 수 있습니다.</p></div></li>
+  <li><div><h3>설치 프로그램 실행</h3><p>LipDive-Setup.exe를 실행하면 한국어 모델과 필요한 구성 요소를 내려받습니다. 설치 파일에는 전자 서명이 없습니다.</p></div></li>
+  <li><div><h3>실행 탭에서 연결</h3><p>전송할 준비가 되면 ‘연결’을 누르고 Windows 권한 요청을 확인하세요. <code>Ctrl+Alt+L</code>로 입모양 인식을 켜고 끕니다.</p></div></li>
  </ol>
- <p class="fine">Windows 10(2004) 이상 64비트 · 웹캠 · 스카이다이브를 쓸 수 있는 ChatGPT 데스크톱 앱 필요</p>
-</div></section>
-
-<section class="end"><div class="w">
- <h2 class="r">조용한 곳에서도<br>말로 시키세요</h2>
- <div class="cta r"><a class="btn" href="https://github.com/ZZombie04/lipdive/releases/latest/download/LipDive-Setup.exe">Windows용 받기</a><a class="btn line" href="https://github.com/ZZombie04/lipdive">GitHub</a></div>
+ <div class="cta"><a class="btn" href="https://github.com/ZZombie04/lipdive/actions/workflows/windows.yml">시험판 빌드</a><a class="btn line" href="https://github.com/ZZombie04/lipdive/releases">릴리스 목록</a></div>
 </div></section>
 
 <footer><div class="w"><span>만든 사람 <a href="https://joo.is/AI%EB%A6%AC%EC%B9%98%EC%8C%A4">AI리치쌤</a></span><a href="https://github.com/ZZombie04/lipdive/blob/main/LICENSE">MIT 라이선스</a><a href="https://github.com/ZZombie04/lipdive/blob/main/NOTICE.md">저작물 고지</a><p>스카이다이브와 ChatGPT는 OpenAI의 제품입니다. LipDive는 OpenAI와 관계없는 개인 프로젝트입니다.</p></div></footer>
@@ -210,9 +206,7 @@ footer p{flex-basis:100%}
 <script>
 (function(){
 var still=matchMedia('(prefers-reduced-motion:reduce)').matches;
-document.documentElement.classList.add('js');
-var io='IntersectionObserver' in window&&new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('on');io.unobserve(e.target)}})},{threshold:.18,rootMargin:'0px 0px -6% 0px'});
-document.querySelectorAll('.r').forEach(function(e){io?io.observe(e):e.classList.add('on')});
+var io='IntersectionObserver' in window;
 
 /* 한글 → 입모양. 너비, 벌림, 둥긂 */
 var V={'ㅏ':[1,.92,0],'ㅓ':[.86,.72,.15],'ㅗ':[.52,.42,1],'ㅜ':[.44,.26,1],'ㅡ':[1.04,.2,0],'ㅣ':[1.12,.22,0],'ㅐ':[1.06,.62,0],'ㅔ':[1.06,.5,0]},
@@ -244,8 +238,8 @@ function tick(now){var t=now-t0,end=k[k.length-1][0],r=at(k,t);put(m,r[0]);
  if(t>end+2300){li=(li+1)%lines.length;if(!seen||document.hidden){run=0;return}start(lines[li])}
  requestAnimationFrame(tick)}
 var NS='http://www.w3.org/2000/svg';
-document.querySelectorAll('#trio svg').forEach(function(s){['#111113','#0a66ff'].forEach(function(c){var p=document.createElementNS(NS,'path');p.setAttribute('fill',c);s.appendChild(p)});put(s,V['ㅗ'])});
-document.getElementById('try').addEventListener('submit',function(e){e.preventDefault();var s=document.getElementById('in').value.replace(/[^가-힣 ]/g,'').trim();if(s)start(s)});
+document.querySelectorAll('#trio svg').forEach(function(s){['#142641','#185ace'].forEach(function(c){var p=document.createElementNS(NS,'path');p.setAttribute('fill',c);s.appendChild(p)});put(s,V['ㅗ'])});
+document.getElementById('try').addEventListener('submit',function(e){e.preventDefault();var s=document.getElementById('in').value.replace(/[^가-힣 ]/g,'').trim();if(s){if(still){txt.textContent=s;put(m,keys(s)[2][1])}else start(s)}});
 if(still){put(m,V['ㅏ'])}else{
  start(lines[0]);
  if(io)new IntersectionObserver(function(es){seen=es[0].isIntersecting;if(seen&&!run)start(lines[li])}).observe(m);
