@@ -1,20 +1,22 @@
 # LipDive
 
+[**↓ Windows용 LipDive 0.11.0 다운로드**](https://github.com/ZZombie04/lipdive/releases/download/v0.11.0/LipDive-Setup.exe) · [사용 화면](https://zzombie04.github.io/lipdive/) · [변경 사항](https://github.com/ZZombie04/lipdive/releases/tag/v0.11.0) · [SHA-256 확인](https://github.com/ZZombie04/lipdive/releases/download/v0.11.0/SHA256SUMS.txt)
+
+64비트 Windows 10(2004) 이상에서 쓸 수 있습니다. **다운로드와 설치, 입모양 연습에 로그인이 필요 없습니다.** 처음 설치할 때는 인터넷에 연결해 주세요.
+
 “첫 번째 메일 열어서 요약해 줘.”
 
-웹캠 앞에서 소리 없이 말하면 LipDive가 입모양을 읽고 한국어 지시를 보여 줍니다. 맞는 문장을 고르면 ChatGPT 스카이다이브에 보냅니다. 목소리를 내기 어렵거나 조용한 사무실에서 마이크를 쓰기 곤란할 때 쓸 수 있도록 만들었습니다.
-
-[**Windows 시험판 빌드**](https://github.com/ZZombie04/lipdive/actions/workflows/windows.yml) · [릴리스 목록](https://github.com/ZZombie04/lipdive/releases) · [사용 화면](https://zzombie04.github.io/lipdive/) · [측정 방법과 결과](docs/evaluation.md)
+웹캠 앞에서 소리 없이 말하면 LipDive가 한국어 지시를 화면에 보여 줍니다. 원하는 문장을 고르면 ChatGPT 스카이다이브로 보냅니다. 목소리를 내기 어렵거나 조용한 사무실에서 마이크를 쓰기 곤란할 때를 생각하며 만들었습니다.
 
 ![메일 보내 줘, 메일 보여 줘, 메일 열어 줘 중에서 보낼 문장을 고르는 실행 화면](docs/run.png)
 
-## 0.11 시험판 설치
+## 설치하기
 
-64비트 Windows 10 2004 이상, 웹캠, 디스크 여유 8GB가 필요합니다. 메모리는 16GB를 권합니다. 인텔 Arc나 NVIDIA GPU가 없어도 CPU로 실행할 수 있습니다.
+웹캠과 디스크 여유 공간 8GB가 필요합니다. 메모리는 16GB를 권합니다. CPU만으로도 실행할 수 있습니다.
 
-1. [Windows 빌드](https://github.com/ZZombie04/lipdive/actions/workflows/windows.yml)에서 성공한 실행을 열고 **Artifacts → LipDive-Windows**를 받습니다. GitHub 로그인이 필요하며 빌드 파일은 보관 기간이 지나면 만료됩니다. 릴리스에 올라온 설치 파일은 버전이 다를 수 있습니다.
-2. 압축을 풀고 `LipDive-Setup.exe`를 실행합니다. 전자 서명이 없는 시험판입니다. 실행 전에 PowerShell에서 `Get-FileHash .\LipDive-Setup.exe` 결과를 빌드 로그와 `SHA256SUMS.txt`의 값과 대조할 수 있습니다.
-3. 설치 프로그램이 Python과 필요한 라이브러리, 한국어 모델(약 290MB)을 내려받습니다. 설치 위치는 `%LOCALAPPDATA%\Programs\LipDive`입니다.
+1. [LipDive-Setup.exe](https://github.com/ZZombie04/lipdive/releases/download/v0.11.0/LipDive-Setup.exe)를 내려받아 실행하세요. 전자 서명이 없어 Windows가 경고를 표시할 수 있습니다. 파일을 확인하려면 PowerShell에서 `Get-FileHash .\LipDive-Setup.exe`를 실행하고 [공개된 SHA-256](https://github.com/ZZombie04/lipdive/releases/download/v0.11.0/SHA256SUMS.txt)과 대조하세요.
+2. **설치**를 누르면 Python과 필요한 라이브러리, 한국어 모델(약 290MB)을 내려받습니다. 설치 위치는 `%LOCALAPPDATA%\Programs\LipDive`입니다.
+3. 설치가 끝나면 **실행**을 누르고 Windows에서 카메라 사용을 허용하세요.
 
 기존 0.10 개인 모델과 녹화는 계속 쓸 수 있습니다. 지시 목록과 채점 기준이 바뀌었으므로 자동 전송을 쓰려면 **익히기**를 다시 실행하세요.
 
@@ -41,7 +43,9 @@
 
 **일반 인식**은 [낱말 목록](words.json)을 조합합니다. “글자 크기 조금 더 키워 줘”처럼 대상과 동작을 바꾸거나 “파일 메뉴 열고 새 폴더 만들어 줘”처럼 두 동작을 이어 말할 수 있습니다. 화면에 보이는 단추 이름도 참고할 수 있습니다.
 
-입모양만으로 “봄·몸·폼”을 구별하기는 어렵습니다. 자주 헷갈리는 말에는 앱 이름이나 대상을 덧붙여 보세요. 일상 대화를 그대로 받아쓰지는 못합니다. **지시하지 않은 말에도 엉뚱한 후보가 뜰 수 있습니다.** 맞는 문장이 없으면 취소하세요.
+입모양만으로 “봄·몸·폼”을 구별하기는 어렵습니다. 자주 헷갈리는 말에는 앱 이름이나 대상을 덧붙여 보세요. 일상 대화를 그대로 받아쓰지는 못합니다. 입모양이 후보와 잘 맞지 않으면 “다시 말해 주세요”가 뜹니다. 다시 말하거나 **후보 직접 보기**를 누르세요. 지시하지 않은 말에도 후보가 뜰 수 있으니 맞는 문장이 없으면 취소하세요.
+
+[평가 기록](docs/evaluation.md)에서 두 인식 모드의 처리 시간과 공개 영상으로 확인한 한계를 볼 수 있습니다.
 
 ## 내 입모양에 맞추기
 
@@ -56,17 +60,20 @@
 
 ## GPT-6.3 Astra로 후보 다시 보기
 
-기본 인식과 개인 학습에는 API 키가 필요 없습니다. 두 후보를 구별하기 어려울 때만 쓸 수 있는 선택 기능입니다.
+기본 인식은 PC에서 끝납니다. 두 문장이 헷갈릴 때는 실행 탭 아래의 **GPT-6.3 Astra**를 써 볼 수 있습니다. 스카이다이브로 지시를 보내는 연결과 별개입니다.
 
-1. OpenAI API를 쓰는 경우 앱을 실행하는 환경의 `OPENAI_API_KEY`를 설정하고 LipDive를 다시 엽니다. 키를 저장소나 설정 파일에 쓰지 마세요. API 사용료는 ChatGPT 구독과 별도입니다.
-2. 후보가 뜨면 **Astra로 다시 보기**를 누릅니다. 동의하면 이번 발화의 입 주변 사진을 시간순으로 모은 JPEG 한 장과 후보 문장 최대 세 개를 [OpenAI Responses API](https://developers.openai.com/api/docs/models/gpt-6.3-astra)에 보냅니다.
-3. 모델이 후보 번호를 고르거나 판단을 보류합니다. 추천을 받아도 직접 선택해야 전송됩니다. 응답이 늦거나 요청이 실패하면 기존 후보를 그대로 쓸 수 있습니다.
+1. **ChatGPT · Codex**를 선택합니다. Windows 데스크톱 패키지에 포함된 Codex를 먼저 찾고, 없으면 PC에 설치된 [Codex CLI](https://developers.openai.com/codex/cli/)를 찾습니다. 로그인 안내가 뜨면 터미널에서 `codex login`을 실행해 ChatGPT 계정으로 로그인하세요. 해당 계정에서 GPT-6.3 Astra를 사용할 수 있어야 합니다.
+2. **연결 검사**를 누르고 동의하면 원 세 개를 그린 그림을 보내 검은 원의 위치를 맞히는지 확인합니다. 카메라 영상은 보내지 않습니다. 검사와 재검토 모두 ChatGPT 사용 한도에 포함됩니다.
+3. 인식 결과에서 **Astra로 다시 보기**를 누릅니다. 매번 동의한 뒤에만 이번 발화의 입 주변 사진을 모은 JPEG 한 장, 발화 길이, 상대적인 입 벌림 변화와 후보 최대 세 개를 전송합니다. Codex를 쓸 때는 사진을 임시 폴더에 만들고 요청이 끝나면 지웁니다.
+4. 추천이 뜨면 문장을 읽고 직접 선택하세요. 기본 모델의 판단과 어긋나는 추천은 보류합니다. 모든 후보의 근거가 약하면 재검토 버튼이 뜨지 않습니다. 기다리는 동안에도 직접 고르거나 취소할 수 있습니다.
 
-요청에는 `store: false`를 지정합니다. 외부 처리에 관한 사항은 [OpenAI API 데이터 정책](https://developers.openai.com/api/docs/guides/your-data/)을 확인하세요. 이 기능이 인식률을 얼마나 높이는지는 아직 측정하지 않았습니다.
+Astra도 틀릴 수 있습니다. [공개 한국어 예시로 확인한 결과](docs/evaluation.md)에서는 정답 후보가 있는데도 다른 문장을 선택하거나 판단을 보류했습니다. 추천만으로 지시가 전송되는 일은 없습니다.
+
+**OpenAI API**를 직접 선택할 수도 있습니다. LipDive를 실행하는 환경에 `OPENAI_API_KEY`를 설정하고 앱을 다시 여세요. [Responses API](https://developers.openai.com/api/docs/models/gpt-6.3-astra)에 `store: false`로 요청하고 [API 데이터 정책](https://developers.openai.com/api/docs/guides/your-data/)이 적용됩니다. API 비용은 ChatGPT 구독과 별도입니다. ChatGPT 연결이 실패해도 API로 자동 전환하지 않습니다.
 
 ## 저장하는 것과 보내는 것
 
-- 마이크를 켜지 않습니다. 웹캠 영상은 PC에서 처리합니다. **Astra 재검토에 매번 동의할 때만** 입 주변 사진과 후보를 외부로 보냅니다.
+- 마이크를 켜지 않습니다. 웹캠 영상은 PC에서 처리합니다. **Astra 재검토에 매번 동의할 때만** 입 주변 사진과 발화 길이, 입 벌림 변화, 후보를 외부로 보냅니다.
 - 연습 녹화는 얼굴 아래쪽 영상과 입 움직임 수치를 `data/clips`에 저장합니다. 실행 중에는 **확인한 영상 저장**을 켜고 직접 선택한 경우에만 연습 자료에 추가합니다. 개인 모델은 `data/personal`에 남습니다.
 - **화면 단추 참고**는 앞에 있는 창의 단추와 메뉴 이름을 읽습니다. 이름 목록을 파일로 저장하지 않습니다. 이름이 후보에 들어가면 그 문장의 일부로 전송될 수 있습니다.
 - 스카이다이브에는 선택한 지시 문장을 보냅니다. 연결할 때 [Windows 연결 프로그램](bridge/LipDiveBridge.cs)만 관리자 권한을 요청합니다. 입력칸에 사용자가 쓰던 글이 있으면 덮어쓰지 않습니다.
