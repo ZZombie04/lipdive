@@ -113,6 +113,8 @@ td:last-child{color:var(--sub)}
 .steps li::before{content:counter(s);font-size:26px;font-weight:740;color:var(--point);line-height:1.2}
 .steps p{color:var(--sub);margin-top:4px}
 code{font-family:"Cascadia Mono",Consolas,monospace;font-size:.88em;background:var(--bg);padding:2px 7px;border-radius:6px}
+.note{margin-top:30px;padding:20px 22px;background:#fff;border:1px solid var(--line);border-left:4px solid var(--point);border-radius:12px}
+.note h3{font-size:17px;margin:0 0 6px}.note p{color:var(--sub);margin:6px 0 0}.note ul{color:var(--sub);margin:10px 0 0;padding-left:20px}.note li{margin:5px 0}.note b{color:var(--ink);font-weight:650}
 .end{text-align:center}
 footer{border-top:1px solid var(--line);padding:38px 0 60px;color:var(--sub);font-size:14.5px}
 footer .w{display:flex;gap:12px 28px;flex-wrap:wrap}
@@ -212,10 +214,18 @@ footer p{flex-basis:100%}
  <h2>Windows에 설치하기</h2>
  <p class="lead">64비트 Windows 10(2004) 이상, 웹캠, 디스크 여유 8GB가 필요합니다. 지시를 보내려면 스카이다이브를 사용할 수 있는 ChatGPT 앱이 있어야 합니다.</p>
  <ol class="steps">
-  <li><div><h3>설치 파일 받기</h3><p><a href="https://github.com/ZZombie04/lipdive/releases/download/v0.11.0/LipDive-Setup.exe">LipDive-Setup.exe</a>를 내려받으세요. GitHub 계정 없이 설치하고 연습할 수 있습니다. 전자 서명이 없어 Windows가 경고를 표시할 수 있습니다. <a href="https://github.com/ZZombie04/lipdive/releases/download/v0.11.0/SHA256SUMS.txt">SHA-256 확인</a></p></div></li>
+  <li><div><h3>설치 파일 받기</h3><p><a href="https://github.com/ZZombie04/lipdive/releases/download/v0.11.0/LipDive-Setup.exe">LipDive-Setup.exe</a>를 내려받으세요. GitHub 계정 없이 설치하고 연습할 수 있습니다. 전자 서명이 없어 Windows가 설치를 막거나 경고할 수 있습니다(아래 <b>Windows가 설치를 막을 때</b> 참고). <a href="https://github.com/ZZombie04/lipdive/releases/download/v0.11.0/SHA256SUMS.txt">SHA-256 확인</a></p></div></li>
   <li><div><h3>설치 프로그램 실행</h3><p>인터넷에 연결하고 ‘설치’를 누르세요. 한국어 모델(약 290MB)과 필요한 구성 요소를 내려받고 동작을 확인합니다.</p></div></li>
   <li><div><h3>실행 탭에서 연결</h3><p>전송할 준비가 되면 ‘연결’을 누르고 Windows 권한 요청을 확인하세요. <code>Ctrl+Alt+L</code>로 입모양 인식을 켜고 끕니다.</p></div></li>
  </ol>
+ <div class="note">
+  <h3>Windows가 설치를 막을 때</h3>
+  <p>전자 서명이 없는 설치 파일이라, 실행하면 Windows가 막을 수 있습니다.</p>
+  <ul>
+   <li><b>“Windows에서 PC를 보호했습니다”</b> 창이 뜨면 <b>추가 정보 → 실행</b>을 누르면 그대로 설치됩니다.</li>
+   <li><b>스마트 앱 컨트롤</b>이 켜진 PC에서는 실행 자체가 막혀 ‘추가 정보 → 실행’도 나오지 않습니다. 먼저 위 SHA-256으로 파일을 확인한 뒤, <b>Windows 보안 → 앱 및 브라우저 컨트롤 → 스마트 앱 컨트롤 → 끄기</b>로 잠깐 끄고 설치하세요. 스마트 앱 컨트롤은 한 번 끄면 Windows 버전에 따라 다시 켜려면 초기화가 필요할 수 있으니 끄기 전에 확인하세요.</li>
+  </ul>
+ </div>
  <div class="cta"><a class="btn" href="https://github.com/ZZombie04/lipdive/releases/download/v0.11.0/LipDive-Setup.exe"><svg aria-hidden="true" width="19" height="19" viewBox="0 0 20 20" fill="currentColor"><path d="M1 1h8v8H1zm10 0h8v8h-8zM1 11h8v8H1zm10 0h8v8h-8z"/></svg>Windows 다운로드</a><a class="btn line" href="https://github.com/ZZombie04/lipdive/releases/tag/v0.11.0">0.11.0 릴리스</a></div>
 </div></section>
 

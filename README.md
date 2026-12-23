@@ -14,9 +14,19 @@
 
 웹캠과 디스크 여유 공간 8GB가 필요합니다. 메모리는 16GB를 권합니다. CPU만으로도 실행할 수 있습니다.
 
-1. [LipDive-Setup.exe](https://github.com/ZZombie04/lipdive/releases/download/v0.11.0/LipDive-Setup.exe)를 내려받아 실행하세요. 전자 서명이 없어 Windows가 경고를 표시할 수 있습니다. 파일을 확인하려면 PowerShell에서 `Get-FileHash .\LipDive-Setup.exe`를 실행하고 [공개된 SHA-256](https://github.com/ZZombie04/lipdive/releases/download/v0.11.0/SHA256SUMS.txt)과 대조하세요.
+1. [LipDive-Setup.exe](https://github.com/ZZombie04/lipdive/releases/download/v0.11.0/LipDive-Setup.exe)를 내려받아 실행하세요. 전자 서명이 없어 Windows가 설치를 막거나 경고할 수 있습니다(막힐 때는 아래 **Windows가 막을 때**를 보세요). 파일을 확인하려면 PowerShell에서 `Get-FileHash .\LipDive-Setup.exe`를 실행하고 [공개된 SHA-256](https://github.com/ZZombie04/lipdive/releases/download/v0.11.0/SHA256SUMS.txt)과 대조하세요.
 2. **설치**를 누르면 Python과 필요한 라이브러리, 한국어 모델(약 290MB)을 내려받습니다. 설치 위치는 `%LOCALAPPDATA%\Programs\LipDive`입니다.
 3. 설치가 끝나면 **실행**을 누르고 Windows에서 카메라 사용을 허용하세요.
+
+### Windows가 막을 때
+
+전자 서명이 없는 설치 파일이라, 내려받아 실행하면 Windows가 다음 중 하나를 보여 줄 수 있습니다.
+
+- **“Windows에서 PC를 보호했습니다”** 창이 뜨면 **추가 정보**를 누른 뒤 **실행**을 누르세요. 그대로 설치됩니다.
+- **스마트 앱 컨트롤**이 켜진 PC에서는 실행 자체가 막혀 ‘추가 정보 → 실행’도 나오지 않습니다. 먼저 위 1번의 SHA-256으로 파일이 공개된 값과 같은지 확인한 뒤, 다음 중 하나를 고르세요.
+  - **Windows 보안 → 앱 및 브라우저 컨트롤 → 스마트 앱 컨트롤 → 끄기**로 잠깐 끈 다음 설치합니다. ⚠️ 스마트 앱 컨트롤은 한 번 끄면 Windows 버전에 따라 다시 켜려면 Windows를 초기화해야 할 수 있습니다. 끄기 전에 꼭 확인하세요.
+  - 또는 전자 서명이 들어간 다음 판이 나올 때까지 기다립니다.
+  - 또는 아래 **개발 환경**의 방법으로 설치 파일 없이 바로 실행합니다.
 
 기존 0.10 개인 모델과 녹화는 계속 쓸 수 있습니다. 지시 목록과 채점 기준이 바뀌었으므로 자동 전송을 쓰려면 **익히기**를 다시 실행하세요.
 
